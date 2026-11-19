@@ -1,0 +1,681 @@
+"use server";
+
+import { createServiceClient } from "@/lib/supabase";
+import { requireAdmin } from "@/lib/auth";
+import { revalidatePath } from "next/cache";
+import { locationSchema, categorySchema } from "@/lib/validation";
+
+export type LocationItem = {
+  id: number;
+  name: string;
+  floor: string | null;
+  is_active: boolean;
+  created_at: string;
+  complaint_count: number;
+  sort_order: number;
+};
+
+export type CategoryItem = {
+  id: number;
+  name: string;
+  is_active: boolean;
+  created_at: string;
+  complaint_count: number;
+  sort_order: number;
+};
+
+export type SarprasData = {
+  locations: LocationItem[];
+  categories: CategoryItem[];
+};
+
+export type ActionResult<T = unknown> =
+  | { success: true; data?: T; message?: string }
+  | { success: false; error: string };
+
+/**
+ * Mengambil data master lokasi & kategori beserta statistik penggunaan tiket.
+ * Hanya dapat diakses oleh Administrator.
+ */
+export async function getSarprasData(): Promise<SarprasData> {
+  await requireAdmin();
+  const supabase = createServiceClient();
+
+  // Query lokasi dengan sort_order (dengan fallback jika kolom belum ada)
+  let locData: Array<{ id: number; name: string; floor: string | null; is_active: boolean; created_at: string; sort_order?: number }> | null = null;
+  let locErr: { message: string; code?: string } | null = null;
+
+  const locRes = await supabase
+    .from("locations")
+    .select("id, name, floor, is_active, created_at, sort_order")
+    .order("sort_order", { ascending: true })
+    .order("id", { ascending: true });
+
+  if (locRes.error && locRes.error.code === "42703") {
+    const fb = await supabase
+      .from("locations")
+      .select("id, name, floor, is_active, created_at")
+      .order("id", { ascending: true });
+    locData = fb.data;
+    locErr = fb.error;
+  } else {
+    locData = locRes.data;
+    locErr = locRes.error;
+  }
+
+  // Query kategori dengan sort_order (dengan fallback)
+  let catData: Array<{ id: number; name: string; is_active: boolean; created_at: string; sort_order?: number }> | null = null;
+  let catErr: { message: string; code?: string } | null = null;
+
+  const catRes = await supabase
+    .from("categories")
+    .select("id, name, is_active, created_at, sort_order")
+    .order("sort_order", { ascending: true })
+    .order("id", { ascending: true });
+
+  if (catRes.error && catRes.error.code === "42703") {
+    const fb = await supabase
+      .from("categories")
+      .select("id, name, is_active, created_at")
+      .order("id", { ascending: true });
+    catData = fb.data;
+    catErr = fb.error;
+  } else {
+    catData = catRes.data;
+    catErr = catRes.error;
+  }
+
+  const { data: compData, error: compErr } = await supabase
+    .from("complaints")
+    .select("location_id, category_id");
+
+  if (locErr) {
+    console.error("[SIGAP] Gagal mengambil data lokasi:", locErr.message);
+  }
+  if (catErr) {
+    console.error("[SIGAP] Gagal mengambil data kategori:", catErr.message);
+  }
+  if (compErr) {
+    console.warn("[SIGAP] Peringatan hitung tiket sarpras:", compErr.message);
+  }
+
+  // Hitung jumlah pengaduan per lokasi & per kategori
+  const locationCounts = new Map<number, number>();
+  const categoryCounts = new Map<number, number>();
+
+  if (compData) {
+    for (const c of compData) {
+      if (c.location_id) {
+        locationCounts.set(c.location_id, (locationCounts.get(c.location_id) || 0) + 1);
+      }
+      if (c.category_id) {
+        categoryCounts.set(c.category_id, (categoryCounts.get(c.category_id) || 0) + 1);
+      }
+    }
+  }
+
+  const locations: LocationItem[] = (locData ?? []).map((loc, idx) => ({
+    id: loc.id,
+    name: loc.name,
+    floor: loc.floor ?? null,
+    is_active: loc.is_active,
+    created_at: loc.created_at,
+    complaint_count: locationCounts.get(loc.id) || 0,
+    sort_order: loc.sort_order ?? idx + 1,
+  }));
+
+  const categories: CategoryItem[] = (catData ?? []).map((cat, idx) => ({
+    id: cat.id,
+    name: cat.name,
+    is_active: cat.is_active,
+    created_at: cat.created_at,
+    complaint_count: categoryCounts.get(cat.id) || 0,
+    sort_order: cat.sort_order ?? idx + 1,
+  }));
+
+  return { locations, categories };
+}
+
+/**
+ * Catat tindakan admin ke tabel audit log
+ */
+async function logAudit(
+  adminId: string,
+  action: string,
+  note: string
+): Promise<void> {
+  try {
+    const supabase = createServiceClient();
+    await supabase.from("staff_audit_logs").insert({
+      actor_id: adminId,
+      action,
+      note,
+    });
+  } catch (err) {
+    console.warn("[SIGAP] Gagal mencatat log audit sarpras:", err);
+  }
+}
+
+// ─────────────────────────────────────────
+// CRUD Lokasi Fasilitas
+// ─────────────────────────────────────────
+
+export async function createLocation(formData: FormData): Promise<ActionResult> {
+  const admin = await requireAdmin();
+
+  const raw = {
+    name: String(formData.get("name") || "").trim(),
+    floor: String(formData.get("floor") || "").trim() || null,
+  };
+
+  const parsed = locationSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Input lokasi tidak valid." };
+  }
+
+  const { name, floor } = parsed.data;
+  const supabase = createServiceClient();
+
+  // Cek keunikan nama lokasi
+  const { data: existing } = await supabase
+    .from("locations")
+    .select("id")
+    .ilike("name", name)
+    .maybeSingle();
+
+  if (existing) {
+    return { success: false, error: `Lokasi "${name}" sudah terdaftar.` };
+  }
+
+  // Hitung sort_order berikutnya
+  let nextSortOrder = 1;
+  try {
+    const { data: maxLoc } = await supabase
+      .from("locations")
+      .select("sort_order")
+      .order("sort_order", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (maxLoc && typeof (maxLoc as { sort_order?: number }).sort_order === "number") {
+      nextSortOrder = ((maxLoc as { sort_order: number }).sort_order || 0) + 1;
+    }
+  } catch {
+    // Abaikan jika kolom belum ada
+  }
+
+  let { error } = await supabase.from("locations").insert({
+    name,
+    floor,
+    is_active: true,
+    sort_order: nextSortOrder,
+  });
+
+  if (error && error.code === "42703") {
+    // Fallback jika migrasi 004 belum dijalankan
+    const fallback = await supabase.from("locations").insert({
+      name,
+      floor,
+      is_active: true,
+    });
+    error = fallback.error;
+  }
+
+  if (error) {
+    console.error("[SIGAP] Gagal menambah lokasi:", error.message);
+    return { success: false, error: "Gagal menyimpan lokasi baru. Silakan coba lagi." };
+  }
+
+  await logAudit(admin.id, "create_location", `Menambahkan lokasi baru: ${name}${floor ? ` (${floor})` : ""}`);
+
+  revalidatePath("/dashboard/sarpras");
+  revalidatePath("/dashboard");
+  revalidatePath("/");
+  return { success: true, message: `Lokasi "${name}" berhasil ditambahkan.` };
+}
+
+export async function updateLocation(formData: FormData): Promise<ActionResult> {
+  const admin = await requireAdmin();
+
+  const id = Number(formData.get("id"));
+  if (!id) {
+    return { success: false, error: "ID lokasi tidak valid." };
+  }
+
+  const raw = {
+    name: String(formData.get("name") || "").trim(),
+    floor: String(formData.get("floor") || "").trim() || null,
+  };
+
+  const parsed = locationSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Input lokasi tidak valid." };
+  }
+
+  const { name, floor } = parsed.data;
+  const supabase = createServiceClient();
+
+  // Cek duplikat nama pada ID lain
+  const { data: duplicate } = await supabase
+    .from("locations")
+    .select("id")
+    .ilike("name", name)
+    .neq("id", id)
+    .maybeSingle();
+
+  if (duplicate) {
+    return { success: false, error: `Nama lokasi "${name}" sudah digunakan oleh lokasi lain.` };
+  }
+
+  const { error } = await supabase
+    .from("locations")
+    .update({ name, floor })
+    .eq("id", id);
+
+  if (error) {
+    console.error("[SIGAP] Gagal mengubah lokasi:", error.message);
+    return { success: false, error: "Gagal memperbarui data lokasi. Silakan coba lagi." };
+  }
+
+  await logAudit(admin.id, "update_location", `Mengubah lokasi ID ${id} menjadi: ${name}${floor ? ` (${floor})` : ""}`);
+
+  revalidatePath("/dashboard/sarpras");
+  revalidatePath("/dashboard");
+  revalidatePath("/");
+  return { success: true, message: `Lokasi "${name}" berhasil diperbarui.` };
+}
+
+export async function toggleLocationStatus(id: number, currentStatus: boolean): Promise<ActionResult> {
+  const admin = await requireAdmin();
+  const supabase = createServiceClient();
+
+  const nextStatus = !currentStatus;
+  const { error } = await supabase
+    .from("locations")
+    .update({ is_active: nextStatus })
+    .eq("id", id);
+
+  if (error) {
+    console.error("[SIGAP] Gagal mengubah status lokasi:", error.message);
+    return { success: false, error: "Gagal mengubah status lokasi." };
+  }
+
+  const statusLabel = nextStatus ? "mengaktifkan" : "menonaktifkan";
+  await logAudit(admin.id, nextStatus ? "enable_location" : "disable_location", `Berhasil ${statusLabel} lokasi ID ${id}`);
+
+  revalidatePath("/dashboard/sarpras");
+  revalidatePath("/dashboard");
+  revalidatePath("/");
+  return { success: true, message: `Lokasi berhasil di${nextStatus ? "aktifkan" : "nonaktifkan"}.` };
+}
+
+export async function deleteLocation(id: number): Promise<ActionResult> {
+  const admin = await requireAdmin();
+  const supabase = createServiceClient();
+
+  // Cek apakah ada pengaduan yang mereferensikan lokasi ini
+  const { count, error: countErr } = await supabase
+    .from("complaints")
+    .select("*", { count: "exact", head: true })
+    .eq("location_id", id);
+
+  if (countErr) {
+    console.error("[SIGAP] Gagal memeriksa keterkaitan pengaduan:", countErr.message);
+    return { success: false, error: "Gagal memeriksa keterkaitan data pengaduan." };
+  }
+
+  if ((count ?? 0) > 0) {
+    return {
+      success: false,
+      error: `Lokasi tidak dapat dihapus permanen karena terdapat ${count} laporan pengaduan yang terhubung. Silakan nonaktifkan lokasi ini agar tidak muncul lagi pada formulir baru.`,
+    };
+  }
+
+  const { error } = await supabase
+    .from("locations")
+    .delete()
+    .eq("id", id);
+
+  if (error) {
+    console.error("[SIGAP] Gagal menghapus lokasi:", error.message);
+    return { success: false, error: "Gagal menghapus lokasi dari database." };
+  }
+
+  await logAudit(admin.id, "delete_location", `Menghapus permanen lokasi ID ${id} (0 tiket terkait)`);
+
+  revalidatePath("/dashboard/sarpras");
+  revalidatePath("/dashboard");
+  revalidatePath("/");
+  return { success: true, message: "Lokasi berhasil dihapus permanen." };
+}
+
+// ─────────────────────────────────────────
+// CRUD Kategori Kerusakan
+// ─────────────────────────────────────────
+
+export async function createCategory(formData: FormData): Promise<ActionResult> {
+  const admin = await requireAdmin();
+
+  const raw = {
+    name: String(formData.get("name") || "").trim(),
+  };
+
+  const parsed = categorySchema.safeParse(raw);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Input kategori tidak valid." };
+  }
+
+  const { name } = parsed.data;
+  const supabase = createServiceClient();
+
+  // Cek keunikan nama kategori
+  const { data: existing } = await supabase
+    .from("categories")
+    .select("id")
+    .ilike("name", name)
+    .maybeSingle();
+
+  if (existing) {
+    return { success: false, error: `Kategori "${name}" sudah terdaftar.` };
+  }
+
+  // Hitung sort_order berikutnya
+  let nextSortOrder = 1;
+  try {
+    const { data: maxCat } = await supabase
+      .from("categories")
+      .select("sort_order")
+      .order("sort_order", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (maxCat && typeof (maxCat as { sort_order?: number }).sort_order === "number") {
+      nextSortOrder = ((maxCat as { sort_order: number }).sort_order || 0) + 1;
+    }
+  } catch {
+    // Abaikan jika kolom belum ada
+  }
+
+  let { error } = await supabase.from("categories").insert({
+    name,
+    is_active: true,
+    sort_order: nextSortOrder,
+  });
+
+  if (error && error.code === "42703") {
+    // Fallback jika migrasi 004 belum dijalankan
+    const fallback = await supabase.from("categories").insert({
+      name,
+      is_active: true,
+    });
+    error = fallback.error;
+  }
+
+  if (error) {
+    console.error("[SIGAP] Gagal menambah kategori:", error.message);
+    return { success: false, error: "Gagal menyimpan kategori baru. Silakan coba lagi." };
+  }
+
+  await logAudit(admin.id, "create_category", `Menambahkan kategori baru: ${name}`);
+
+  revalidatePath("/dashboard/sarpras");
+  revalidatePath("/dashboard");
+  revalidatePath("/");
+  return { success: true, message: `Kategori "${name}" berhasil ditambahkan.` };
+}
+
+export async function updateCategory(formData: FormData): Promise<ActionResult> {
+  const admin = await requireAdmin();
+
+  const id = Number(formData.get("id"));
+  if (!id) {
+    return { success: false, error: "ID kategori tidak valid." };
+  }
+
+  const raw = {
+    name: String(formData.get("name") || "").trim(),
+  };
+
+  const parsed = categorySchema.safeParse(raw);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Input kategori tidak valid." };
+  }
+
+  const { name } = parsed.data;
+  const supabase = createServiceClient();
+
+  // Cek duplikat nama pada ID lain
+  const { data: duplicate } = await supabase
+    .from("categories")
+    .select("id")
+    .ilike("name", name)
+    .neq("id", id)
+    .maybeSingle();
+
+  if (duplicate) {
+    return { success: false, error: `Nama kategori "${name}" sudah digunakan oleh kategori lain.` };
+  }
+
+  const { error } = await supabase
+    .from("categories")
+    .update({ name })
+    .eq("id", id);
+
+  if (error) {
+    console.error("[SIGAP] Gagal mengubah kategori:", error.message);
+    return { success: false, error: "Gagal memperbarui kategori. Silakan coba lagi." };
+  }
+
+  await logAudit(admin.id, "update_category", `Mengubah kategori ID ${id} menjadi: ${name}`);
+
+  revalidatePath("/dashboard/sarpras");
+  revalidatePath("/dashboard");
+  revalidatePath("/");
+  return { success: true, message: `Kategori "${name}" berhasil diperbarui.` };
+}
+
+export async function toggleCategoryStatus(id: number, currentStatus: boolean): Promise<ActionResult> {
+  const admin = await requireAdmin();
+  const supabase = createServiceClient();
+
+  const nextStatus = !currentStatus;
+  const { error } = await supabase
+    .from("categories")
+    .update({ is_active: nextStatus })
+    .eq("id", id);
+
+  if (error) {
+    console.error("[SIGAP] Gagal mengubah status kategori:", error.message);
+    return { success: false, error: "Gagal mengubah status kategori." };
+  }
+
+  const statusLabel = nextStatus ? "mengaktifkan" : "menonaktifkan";
+  await logAudit(admin.id, nextStatus ? "enable_category" : "disable_category", `Berhasil ${statusLabel} kategori ID ${id}`);
+
+  revalidatePath("/dashboard/sarpras");
+  revalidatePath("/dashboard");
+  revalidatePath("/");
+  return { success: true, message: `Kategori berhasil di${nextStatus ? "aktifkan" : "nonaktifkan"}.` };
+}
+
+export async function deleteCategory(id: number): Promise<ActionResult> {
+  const admin = await requireAdmin();
+  const supabase = createServiceClient();
+
+  // Cek apakah ada pengaduan yang mereferensikan kategori ini
+  const { count, error: countErr } = await supabase
+    .from("complaints")
+    .select("*", { count: "exact", head: true })
+    .eq("category_id", id);
+
+  if (countErr) {
+    console.error("[SIGAP] Gagal memeriksa keterkaitan pengaduan:", countErr.message);
+    return { success: false, error: "Gagal memeriksa keterkaitan data pengaduan." };
+  }
+
+  if ((count ?? 0) > 0) {
+    return {
+      success: false,
+      error: `Kategori tidak dapat dihapus permanen karena terdapat ${count} laporan pengaduan yang terhubung. Silakan nonaktifkan kategori ini agar tidak muncul lagi pada pilihan baru.`,
+    };
+  }
+
+  const { error } = await supabase
+    .from("categories")
+    .delete()
+    .eq("id", id);
+
+  if (error) {
+    console.error("[SIGAP] Gagal menghapus kategori:", error.message);
+    return { success: false, error: "Gagal menghapus kategori dari database." };
+  }
+
+  await logAudit(admin.id, "delete_category", `Menghapus permanen kategori ID ${id} (0 tiket terkait)`);
+
+  revalidatePath("/dashboard/sarpras");
+  revalidatePath("/dashboard");
+  revalidatePath("/");
+  return { success: true, message: "Kategori berhasil dihapus permanen." };
+}
+
+// ─────────────────────────────────────────
+// Pengaturan Urutan Tampilan (Reordering)
+// ─────────────────────────────────────────
+
+export async function moveLocation(
+  id: number,
+  direction: "up" | "down"
+): Promise<ActionResult> {
+  const admin = await requireAdmin();
+  const supabase = createServiceClient();
+
+  // Ambil semua lokasi berurutan berdasarkan sort_order lalu id
+  const { data: items, error } = await supabase
+    .from("locations")
+    .select("id, name, sort_order")
+    .order("sort_order", { ascending: true })
+    .order("id", { ascending: true });
+
+  if (error && error.code === "42703") {
+    return {
+      success: false,
+      error: "Fitur atur urutan memerlukan kolom sort_order. Jalankan migrasi 004_sarpras_sort_order.sql di Supabase.",
+    };
+  }
+
+  if (error || !items) {
+    console.error("[SIGAP] Gagal mengambil daftar lokasi untuk reorder:", error?.message);
+    return { success: false, error: "Gagal memuat urutan lokasi saat ini." };
+  }
+
+  const currentIndex = items.findIndex((it) => it.id === id);
+  if (currentIndex === -1) {
+    return { success: false, error: "Lokasi tidak ditemukan." };
+  }
+
+  const targetIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
+  if (targetIndex < 0 || targetIndex >= items.length) {
+    return { success: true }; // Sudah paling atas atau paling bawah
+  }
+
+  const currentItem = items[currentIndex];
+  const targetItem = items[targetIndex];
+
+  // Jika sort_order sama (misalnya semuanya default 0), normalisasi seluruh daftar
+  if (currentItem.sort_order === targetItem.sort_order) {
+    for (let i = 0; i < items.length; i++) {
+      let orderVal = i + 1;
+      if (i === currentIndex) orderVal = targetIndex + 1;
+      else if (i === targetIndex) orderVal = currentIndex + 1;
+      await supabase.from("locations").update({ sort_order: orderVal }).eq("id", items[i].id);
+    }
+  } else {
+    // Tukar sort_order antara currentItem dan targetItem
+    const currentOrder = currentItem.sort_order;
+    const targetOrder = targetItem.sort_order;
+
+    await Promise.all([
+      supabase.from("locations").update({ sort_order: targetOrder }).eq("id", currentItem.id),
+      supabase.from("locations").update({ sort_order: currentOrder }).eq("id", targetItem.id),
+    ]);
+  }
+
+  await logAudit(
+    admin.id,
+    "reorder_location",
+    `Mengubah urutan lokasi "${currentItem.name}" (${direction === "up" ? "naik" : "turun"})`
+  );
+
+  revalidatePath("/dashboard/sarpras");
+  revalidatePath("/dashboard");
+  revalidatePath("/");
+  return { success: true, message: `Urutan lokasi "${currentItem.name}" berhasil dipindahkan.` };
+}
+
+export async function moveCategory(
+  id: number,
+  direction: "up" | "down"
+): Promise<ActionResult> {
+  const admin = await requireAdmin();
+  const supabase = createServiceClient();
+
+  // Ambil semua kategori berurutan berdasarkan sort_order lalu id
+  const { data: items, error } = await supabase
+    .from("categories")
+    .select("id, name, sort_order")
+    .order("sort_order", { ascending: true })
+    .order("id", { ascending: true });
+
+  if (error && error.code === "42703") {
+    return {
+      success: false,
+      error: "Fitur atur urutan memerlukan kolom sort_order. Jalankan migrasi 004_sarpras_sort_order.sql di Supabase.",
+    };
+  }
+
+  if (error || !items) {
+    console.error("[SIGAP] Gagal mengambil daftar kategori untuk reorder:", error?.message);
+    return { success: false, error: "Gagal memuat urutan kategori saat ini." };
+  }
+
+  const currentIndex = items.findIndex((it) => it.id === id);
+  if (currentIndex === -1) {
+    return { success: false, error: "Kategori tidak ditemukan." };
+  }
+
+  const targetIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
+  if (targetIndex < 0 || targetIndex >= items.length) {
+    return { success: true }; // Sudah paling atas atau paling bawah
+  }
+
+  const currentItem = items[currentIndex];
+  const targetItem = items[targetIndex];
+
+  // Jika sort_order sama (misalnya semuanya default 0), normalisasi seluruh daftar
+  if (currentItem.sort_order === targetItem.sort_order) {
+    for (let i = 0; i < items.length; i++) {
+      let orderVal = i + 1;
+      if (i === currentIndex) orderVal = targetIndex + 1;
+      else if (i === targetIndex) orderVal = currentIndex + 1;
+      await supabase.from("categories").update({ sort_order: orderVal }).eq("id", items[i].id);
+    }
+  } else {
+    // Tukar sort_order antara currentItem dan targetItem
+    const currentOrder = currentItem.sort_order;
+    const targetOrder = targetItem.sort_order;
+
+    await Promise.all([
+      supabase.from("categories").update({ sort_order: targetOrder }).eq("id", currentItem.id),
+      supabase.from("categories").update({ sort_order: currentOrder }).eq("id", targetItem.id),
+    ]);
+  }
+
+  await logAudit(
+    admin.id,
+    "reorder_category",
+    `Mengubah urutan kategori "${currentItem.name}" (${direction === "up" ? "naik" : "turun"})`
+  );
+
+  revalidatePath("/dashboard/sarpras");
+  revalidatePath("/dashboard");
+  revalidatePath("/");
+  return { success: true, message: `Urutan kategori "${currentItem.name}" berhasil dipindahkan.` };
+}

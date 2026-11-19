@@ -1,26 +1,415 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Desain Token v3 (Sage, Teal, dan Aprikot) */
+  --bg: #EEF2EC;          /* latar halaman (sage sangat pucat) */
+  --card: #FBFAF6;        /* permukaan kartu */
+  --line: #D3DCD3;        /* garis tepi kartu */
+  --field: #C3D0C6;       /* tepi input */
+  --ink: #22302C;         /* teks utama */
+  --ink-2: #5E6B65;       /* teks sekunder */
+  --teal: #2F5D55;        /* aksi utama */
+  --teal-d: #234841;      /* teks pada latar sage terang */
+  --sage: #A9C3B4;        /* garis putus-putus */
+  --sage-l: #DCE7E1;      /* latar tab/pilihan aktif */
+  --apricot: #E8B27A;     /* aksen hangat, tahap Diterima */
+  --apricot-d: #9A5B1F;   /* teks aksen pada latar terang */
+  --blue: #8DA9BC;        /* tahap Diproses */
+  --wood: #A68A6D;        /* garis rak */
+  --terra: #C9795F;       /* aksen terakota */
+  --danger: #8E3A2C;
+
+  /* Label status: latar lembut + teks gelap (kontras >= 4.5:1) */
+  --st-baru-bg: #F6E3CB;
+  --st-baru-fg: #8A4F14;
+  --st-proses-bg: #DCE8F0;
+  --st-proses-fg: #2E5570;
+  --st-selesai-bg: #D9EADF;
+  --st-selesai-fg: #23603F;
+  --st-tolak-bg: #F3DAD3;
+  --st-tolak-fg: #8E3A2C;
+  --ledger-line: #E1E8DF;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+@theme {
+  --font-sans: var(--font-plus-jakarta), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: var(--font-courier-prime), "Courier New", Courier, monospace;
+
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-line: var(--line);
+  --color-field: var(--field);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-teal: var(--teal);
+  --color-teal-d: var(--teal-d);
+  --color-sage: var(--sage);
+  --color-sage-l: var(--sage-l);
+  --color-apricot: var(--apricot);
+  --color-apricot-d: var(--apricot-d);
+  --color-blue: var(--blue);
+  --color-wood: var(--wood);
+  --color-terra: var(--terra);
+  --color-danger: var(--danger);
+
+  --color-st-baru-bg: var(--st-baru-bg);
+  --color-st-baru-fg: var(--st-baru-fg);
+  --color-st-proses-bg: var(--st-proses-bg);
+  --color-st-proses-fg: var(--st-proses-fg);
+  --color-st-selesai-bg: var(--st-selesai-bg);
+  --color-st-selesai-fg: var(--st-selesai-fg);
+  --color-st-tolak-bg: var(--st-tolak-bg);
+  --color-st-tolak-fg: var(--st-tolak-fg);
+  --color-ledger-line: var(--ledger-line);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+}
+
+/* Aksesibilitas fokus tampak */
+:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 3px;
+}
+
+/* Transisi hanya warna, maksimal 150 ms, hormati prefers-reduced-motion */
+*, *::before, *::after {
+  transition-property: color, background-color, border-color;
+  transition-duration: 150ms;
+  transition-timing-function: ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* Komponen Bersama Bagian 3 */
+
+/* Button Utama */
+.btn-teal {
+  background-color: var(--teal);
+  color: #FFFFFF;
+  border-radius: 10px;
+  padding: 14px 22px;
+  font-weight: 700;
+  font-size: 0.9375rem;
+  line-height: 1.25;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: none;
+  min-height: 44px;
+}
+
+.btn-teal:hover:not(:disabled) {
+  background-color: var(--teal-d);
+}
+
+.btn-teal:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Ghost / Outline Button */
+.btn-ghost {
+  background-color: transparent;
+  color: var(--teal);
+  border: 1.5px solid var(--teal);
+  border-radius: 10px;
+  padding: 10px 18px;
+  font-weight: 700;
+  font-size: 0.875rem;
+  line-height: 1.25;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 44px;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background-color: var(--sage-l);
+  color: var(--teal-d);
+}
+
+/* Bahaya (Outline) Button */
+.btn-danger-outline {
+  background-color: transparent;
+  color: var(--danger);
+  border: 1.5px solid var(--danger);
+  border-radius: 10px;
+  padding: 10px 18px;
+  font-weight: 700;
+  font-size: 0.875rem;
+  line-height: 1.25;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 44px;
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  background-color: var(--st-tolak-bg);
+}
+
+/* Input, Select, Textarea */
+.field-input {
+  background-color: #FFFFFF;
+  border: 1.5px solid var(--field);
+  border-radius: 10px;
+  padding: 11px 13px;
+  font-size: 16px; /* Wajib minimal 16px untuk mencegah iOS auto-zoom */
+  color: var(--ink);
+  line-height: 1.4;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.field-input:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 1px;
+  border-color: var(--teal);
+}
+
+.field-label {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+
+/* Kartu */
+.card-v3 {
+  background-color: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: none;
+}
+
+/* Tab Segmented */
+.tab-segmented-container {
+  background-color: var(--sage-l);
+  border-radius: 12px;
+  padding: 4px;
+  display: flex;
+  gap: 4px;
+}
+
+.tab-segmented-btn {
+  flex: 1;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  cursor: pointer;
+  border: none;
+  background-color: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+}
+
+.tab-segmented-btn.active {
+  background-color: #FFFFFF;
+  color: var(--teal-d);
+  font-weight: 700;
+}
+
+/* Label Status */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+  padding: 3px 10px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.status-badge-baru {
+  background-color: var(--st-baru-bg);
+  color: var(--st-baru-fg);
+}
+
+.status-badge-diproses {
+  background-color: var(--st-proses-bg);
+  color: var(--st-proses-fg);
+}
+
+.status-badge-selesai {
+  background-color: var(--st-selesai-bg);
+  color: var(--st-selesai-fg);
+}
+
+.status-badge-ditolak {
+  background-color: var(--st-tolak-bg);
+  color: var(--st-tolak-fg);
+}
+
+/* ── TOOLBAR FILTER GRID & KONTROL SERAGAM 48PX ── */
+.filter-toolbar-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .filter-toolbar-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 768px) {
+  .filter-toolbar-grid {
+    grid-template-columns: 1fr 1fr auto;
+  }
+}
+
+@media (min-width: 1024px) {
+  .filter-toolbar-grid {
+    grid-template-columns: minmax(0, 1fr) 190px 190px auto;
+  }
+}
+
+.filter-col-search {
+  grid-column: span 1;
+  min-width: 0;
+}
+
+@media (min-width: 640px) {
+  .filter-col-search {
+    grid-column: span 2;
+  }
+}
+
+@media (min-width: 768px) {
+  .filter-col-search {
+    grid-column: span 3;
+  }
+}
+
+@media (min-width: 1024px) {
+  .filter-col-search {
+    grid-column: span 1;
+  }
+}
+
+.filter-col-status,
+.filter-col-location {
+  grid-column: span 1;
+}
+
+.filter-col-action {
+  grid-column: span 1;
+}
+
+@media (min-width: 640px) and (max-width: 767px) {
+  .filter-col-action {
+    grid-column: span 2;
+  }
+}
+
+@media (min-width: 768px) {
+  .filter-col-action {
+    grid-column: span 1;
+  }
+}
+
+/* Ukuran seragam kontrol filter: tinggi 48px, radius 10px, border 1.5px, font 16px, padding horizontal 14px */
+.filter-control {
+  height: 48px !important;
+  min-height: 48px !important;
+  max-height: 48px !important;
+  border-radius: 10px !important;
+  border: 1.5px solid var(--field) !important;
+  background-color: #FFFFFF !important;
+  color: var(--ink) !important;
+  font-size: 16px !important;
+  line-height: normal !important;
+  padding-left: 14px !important;
+  padding-right: 14px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  box-sizing: border-box !important;
+  margin: 0 !important;
+  width: 100% !important;
+}
+
+.filter-control:focus-visible {
+  outline: 2px solid var(--teal) !important;
+  outline-offset: 1px !important;
+  border-color: var(--teal) !important;
+}
+
+.filter-btn-refresh {
+  height: 48px !important;
+  min-height: 48px !important;
+  max-height: 48px !important;
+  border-radius: 10px !important;
+  border: 1.5px solid var(--teal) !important;
+  background-color: transparent !important;
+  color: var(--teal) !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+  padding-left: 14px !important;
+  padding-right: 14px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  box-sizing: border-box !important;
+  margin: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  cursor: pointer !important;
+  transition: background-color 0.15s ease, color 0.15s ease !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  width: 100%;
+}
+
+@media (min-width: 768px) {
+  .filter-btn-refresh {
+    width: auto !important;
+  }
+}
+
+.filter-btn-refresh:hover:not(:disabled) {
+  background-color: var(--sage-l) !important;
+  color: var(--teal-d) !important;
+}
+
+.filter-btn-refresh:disabled {
+  opacity: 0.5 !important;
+  cursor: not-allowed !important;
 }

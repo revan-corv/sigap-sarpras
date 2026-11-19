@@ -1,0 +1,661 @@
+{
+ "model_version": "tfidf-lr-v1",
+ "vectors": [
+  {
+   "text": "AC kamar baca bocor, buku di rak dekatnya jadi lembab",
+   "clean": "ac kamar baca bocor buku di rak dekatnya jadi lembab",
+   "proba": {
+    "AC": 0.8127436665146911,
+    "Lainnya": 0.06908298192353625,
+    "Meja-Kursi": 0.022924606744692995,
+    "Penerangan": 0.039403879536073674,
+    "Toilet": 0.0343069926356366,
+    "WiFi": 0.021537872645369386
+   },
+   "top2": [
+    "AC",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "pendingin udara di ruang rapat perpustakaan tidak berfungsi dengan baik dan sudah berhari-hari seperti itu",
+   "clean": "pendingin udara di ruang rapat perpustakaan tidak berfungsi dengan baik dan sudah berhari hari seperti itu",
+   "proba": {
+    "AC": 0.7791087493105683,
+    "Lainnya": 0.0753452795623176,
+    "Meja-Kursi": 0.0371827478187751,
+    "Penerangan": 0.037879116751525714,
+    "Toilet": 0.03195665717466879,
+    "WiFi": 0.03852744938214456
+   },
+   "top2": [
+    "AC",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "ac nya mnyala tp tdk dingin, mohon dicek",
+   "clean": "ac nya mnyala tp tdk dingin mohon dicek",
+   "proba": {
+    "AC": 0.8793254563751051,
+    "Lainnya": 0.024255008991354316,
+    "Meja-Kursi": 0.027939367075931004,
+    "Penerangan": 0.018077034231159306,
+    "Toilet": 0.024582707349209837,
+    "WiFi": 0.025820425977240533
+   },
+   "top2": [
+    "AC",
+    "Meja-Kursi"
+   ]
+  },
+  {
+   "text": "Pendingin ruangan di ruang multimedia tidak menyala",
+   "clean": "pendingin ruangan di ruang multimedia tidak menyala",
+   "proba": {
+    "AC": 0.8245574791864005,
+    "Lainnya": 0.043944095389735906,
+    "Meja-Kursi": 0.030421187509883176,
+    "Penerangan": 0.054919791609438225,
+    "Toilet": 0.018362747289353432,
+    "WiFi": 0.027794699015188783
+   },
+   "top2": [
+    "AC",
+    "Penerangan"
+   ]
+  },
+  {
+   "text": "Pendingin ruangan di ruang referensi mati sejak kemarin",
+   "clean": "pendingin ruangan di ruang referensi mati sejak kemarin",
+   "proba": {
+    "AC": 0.8222978203997141,
+    "Lainnya": 0.031875263615527505,
+    "Meja-Kursi": 0.033587659761813125,
+    "Penerangan": 0.06221026462924485,
+    "Toilet": 0.02237483862830471,
+    "WiFi": 0.02765415296539565
+   },
+   "top2": [
+    "AC",
+    "Penerangan"
+   ]
+  },
+  {
+   "text": "Suhu ruangan terlalu dingin, AC tidak bisa dimatikan",
+   "clean": "suhu ruangan terlalu dingin ac tidak bisa dimatikan",
+   "proba": {
+    "AC": 0.883189741105031,
+    "Lainnya": 0.0299745493819323,
+    "Meja-Kursi": 0.01807667061550468,
+    "Penerangan": 0.01741035537646139,
+    "Toilet": 0.02122430784696874,
+    "WiFi": 0.03012437567410185
+   },
+   "top2": [
+    "AC",
+    "WiFi"
+   ]
+  },
+  {
+   "text": "cat dinding mengelupas dan jamuran di pojok",
+   "clean": "cat dinding mengelupas dan jamuran di pojok",
+   "proba": {
+    "AC": 0.03498785581539457,
+    "Lainnya": 0.7851912848381886,
+    "Meja-Kursi": 0.05758594752296639,
+    "Penerangan": 0.04804903266007592,
+    "Toilet": 0.034890377940077974,
+    "WiFi": 0.03929550122329655
+   },
+   "top2": [
+    "Lainnya",
+    "Meja-Kursi"
+   ]
+  },
+  {
+   "text": "printer di ruang komputer macet kertas terus",
+   "clean": "printer di ruang komputer macet kertas terus",
+   "proba": {
+    "AC": 0.05451385249336303,
+    "Lainnya": 0.7428368066305007,
+    "Meja-Kursi": 0.06192078622073318,
+    "Penerangan": 0.06748817131599608,
+    "Toilet": 0.027367361232679008,
+    "WiFi": 0.045873022106728
+   },
+   "top2": [
+    "Lainnya",
+    "Penerangan"
+   ]
+  },
+  {
+   "text": "tempat parkir motor sempit dan becek",
+   "clean": "tempat parkir motor sempit dan becek",
+   "proba": {
+    "AC": 0.03026637505697323,
+    "Lainnya": 0.8058707328037154,
+    "Meja-Kursi": 0.04808270130331988,
+    "Penerangan": 0.02831939322813303,
+    "Toilet": 0.05663922003845427,
+    "WiFi": 0.030821577569404263
+   },
+   "top2": [
+    "Lainnya",
+    "Toilet"
+   ]
+  },
+  {
+   "text": "gerbang belakang kunci rusak, tidak aman",
+   "clean": "gerbang belakang kunci rusak tidak aman",
+   "proba": {
+    "AC": 0.043480872901721083,
+    "Lainnya": 0.8067913618533107,
+    "Meja-Kursi": 0.03926770116577776,
+    "Penerangan": 0.03724271831947441,
+    "Toilet": 0.03576521001969714,
+    "WiFi": 0.03745213574001893
+   },
+   "top2": [
+    "Lainnya",
+    "AC"
+   ]
+  },
+  {
+   "text": "lantai licin habis dipel, hampir jatuh",
+   "clean": "lantai licin habis dipel hampir jatuh",
+   "proba": {
+    "AC": 0.04063256145610547,
+    "Lainnya": 0.7571084794878291,
+    "Meja-Kursi": 0.056999969008934524,
+    "Penerangan": 0.032702266483747106,
+    "Toilet": 0.07530291560968504,
+    "WiFi": 0.03725380795369888
+   },
+   "top2": [
+    "Lainnya",
+    "Toilet"
+   ]
+  },
+  {
+   "text": "jam buka perpustakaan tidak sesuai dengan yang ditulis di pintu",
+   "clean": "jam buka perpustakaan tidak sesuai dengan yang ditulis di pintu",
+   "proba": {
+    "AC": 0.04093955805051293,
+    "Lainnya": 0.814727037217476,
+    "Meja-Kursi": 0.02877783657164436,
+    "Penerangan": 0.03166548995183212,
+    "Toilet": 0.034927286054811914,
+    "WiFi": 0.04896279215372271
+   },
+   "top2": [
+    "Lainnya",
+    "WiFi"
+   ]
+  },
+  {
+   "text": "meja carrel gak ada colokan dan permukaannya rusak",
+   "clean": "meja carrel gak ada colokan dan permukaannya rusak",
+   "proba": {
+    "AC": 0.026221541555221287,
+    "Lainnya": 0.07640890782280148,
+    "Meja-Kursi": 0.8011996974785487,
+    "Penerangan": 0.02282655212094117,
+    "Toilet": 0.040841934291463385,
+    "WiFi": 0.03250136673102388
+   },
+   "top2": [
+    "Meja-Kursi",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "kursinya sempit bgt gak nyaman buat lama2",
+   "clean": "kursinya sempit bgt gak nyaman buat lama2",
+   "proba": {
+    "AC": 0.05412432708765574,
+    "Lainnya": 0.05467632791018523,
+    "Meja-Kursi": 0.7529320297740845,
+    "Penerangan": 0.039348251094935116,
+    "Toilet": 0.05022142682965609,
+    "WiFi": 0.048697637303483275
+   },
+   "top2": [
+    "Meja-Kursi",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "meja dan kursi berantakan gak ditata",
+   "clean": "meja dan kursi berantakan gak ditata",
+   "proba": {
+    "AC": 0.017438234280631976,
+    "Lainnya": 0.0295825806196239,
+    "Meja-Kursi": 0.8938335694334357,
+    "Penerangan": 0.01693650327261221,
+    "Toilet": 0.02208500704389347,
+    "WiFi": 0.020124105349802787
+   },
+   "top2": [
+    "Meja-Kursi",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "kursi nya bunyi kriet2 tiap diduduki",
+   "clean": "kursi nya bunyi kriet2 tiap diduduki",
+   "proba": {
+    "AC": 0.03210185134893872,
+    "Lainnya": 0.037275999081397976,
+    "Meja-Kursi": 0.8481340581092849,
+    "Penerangan": 0.02263614928351279,
+    "Toilet": 0.026341088614234467,
+    "WiFi": 0.03351085356263122
+   },
+   "top2": [
+    "Meja-Kursi",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "jumlah kursi kurang, banyak yg berdiri",
+   "clean": "jumlah kursi kurang banyak yg berdiri",
+   "proba": {
+    "AC": 0.02005711835285141,
+    "Lainnya": 0.04416182191652342,
+    "Meja-Kursi": 0.8622156832489346,
+    "Penerangan": 0.028800499985685648,
+    "Toilet": 0.020476643207995512,
+    "WiFi": 0.02428823328800944
+   },
+   "top2": [
+    "Meja-Kursi",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "meja bundar di ruang anak sudah reyot",
+   "clean": "meja bundar di ruang anak sudah reyot",
+   "proba": {
+    "AC": 0.044806988306490304,
+    "Lainnya": 0.04759796051882567,
+    "Meja-Kursi": 0.8112003797738839,
+    "Penerangan": 0.054379514672255116,
+    "Toilet": 0.01611637174027883,
+    "WiFi": 0.025898784988266258
+   },
+   "top2": [
+    "Meja-Kursi",
+    "Penerangan"
+   ]
+  },
+  {
+   "text": "lampu toilet sudah lama mati dan di koridor juga",
+   "clean": "lampu toilet sudah lama mati dan di koridor juga",
+   "proba": {
+    "AC": 0.0306512305672673,
+    "Lainnya": 0.027819623798179878,
+    "Meja-Kursi": 0.023633634999599556,
+    "Penerangan": 0.8381396035982867,
+    "Toilet": 0.05521446121329749,
+    "WiFi": 0.02454144582336914
+   },
+   "top2": [
+    "Penerangan",
+    "Toilet"
+   ]
+  },
+  {
+   "text": "penerangan ruang anak kurang terang",
+   "clean": "penerangan ruang anak kurang terang",
+   "proba": {
+    "AC": 0.04801810972197952,
+    "Lainnya": 0.052741061796747785,
+    "Meja-Kursi": 0.06903604128327423,
+    "Penerangan": 0.7675263426050346,
+    "Toilet": 0.029057117433196472,
+    "WiFi": 0.033621327159767386
+   },
+   "top2": [
+    "Penerangan",
+    "Meja-Kursi"
+   ]
+  },
+  {
+   "text": "lampu teras depan mati, gak keliatan pas pulang sore",
+   "clean": "lampu teras depan mati gak keliatan pas pulang sore",
+   "proba": {
+    "AC": 0.029686710904435757,
+    "Lainnya": 0.034823963155244574,
+    "Meja-Kursi": 0.031122184188797246,
+    "Penerangan": 0.8462843309733973,
+    "Toilet": 0.0221642622563629,
+    "WiFi": 0.03591854852176224
+   },
+   "top2": [
+    "Penerangan",
+    "WiFi"
+   ]
+  },
+  {
+   "text": "pencahayaan alami terhalang, lampu juga redup",
+   "clean": "pencahayaan alami terhalang lampu juga redup",
+   "proba": {
+    "AC": 0.027782749655727357,
+    "Lainnya": 0.033523866984533815,
+    "Meja-Kursi": 0.026694433909547306,
+    "Penerangan": 0.8594086944491978,
+    "Toilet": 0.024656597901084355,
+    "WiFi": 0.02793365709990937
+   },
+   "top2": [
+    "Penerangan",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "lampu di lorong mati dua biji",
+   "clean": "lampu di lorong mati dua biji",
+   "proba": {
+    "AC": 0.025184394103674856,
+    "Lainnya": 0.028148697358418157,
+    "Meja-Kursi": 0.01857270906187583,
+    "Penerangan": 0.885856998969365,
+    "Toilet": 0.018770805714051153,
+    "WiFi": 0.023466394792615124
+   },
+   "top2": [
+    "Penerangan",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "cahaya di ruang komputer terlalu silau",
+   "clean": "cahaya di ruang komputer terlalu silau",
+   "proba": {
+    "AC": 0.045200874050309106,
+    "Lainnya": 0.06086294267689223,
+    "Meja-Kursi": 0.05614327151112798,
+    "Penerangan": 0.7870117416467166,
+    "Toilet": 0.01950005448964614,
+    "WiFi": 0.03128111562530789
+   },
+   "top2": [
+    "Penerangan",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "toilet pengunjung gak ada pengharum, bau banget",
+   "clean": "toilet pengunjung gak ada pengharum bau banget",
+   "proba": {
+    "AC": 0.02307154245511767,
+    "Lainnya": 0.03558803876016936,
+    "Meja-Kursi": 0.015722165862145532,
+    "Penerangan": 0.012199552405096672,
+    "Toilet": 0.8874623363400199,
+    "WiFi": 0.025956364177450803
+   },
+   "top2": [
+    "Toilet",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "Mohon kebersihan toilet lebih diperhatikan karena sangat kotor dan tidak nyaman digunakan oleh pengunjung",
+   "clean": "mohon kebersihan toilet lebih diperhatikan karena sangat kotor dan tidak nyaman digunakan oleh pengunjung",
+   "proba": {
+    "AC": 0.03320218631418872,
+    "Lainnya": 0.049371841731981045,
+    "Meja-Kursi": 0.034885103438263954,
+    "Penerangan": 0.02261908777234867,
+    "Toilet": 0.8286706451498014,
+    "WiFi": 0.03125113559341628
+   },
+   "top2": [
+    "Toilet",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "keran wc bocor, lantai jadi basah dan becek",
+   "clean": "keran wc bocor lantai jadi basah dan becek",
+   "proba": {
+    "AC": 0.0433441866006773,
+    "Lainnya": 0.06153493660915964,
+    "Meja-Kursi": 0.03335532054293215,
+    "Penerangan": 0.02794042466036268,
+    "Toilet": 0.7996913014042962,
+    "WiFi": 0.03413383018257206
+   },
+   "top2": [
+    "Toilet",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "flush toilet gak berfungsi sama sekali",
+   "clean": "flush toilet gak berfungsi sama sekali",
+   "proba": {
+    "AC": 0.03833869924931512,
+    "Lainnya": 0.030536629442592358,
+    "Meja-Kursi": 0.0268766571667093,
+    "Penerangan": 0.02163648781612599,
+    "Toilet": 0.8387007272127671,
+    "WiFi": 0.043910799112490094
+   },
+   "top2": [
+    "Toilet",
+    "WiFi"
+   ]
+  },
+  {
+   "text": "WC mampet dan airnya meluap ke lantai",
+   "clean": "wc mampet dan airnya meluap ke lantai",
+   "proba": {
+    "AC": 0.0324771736436452,
+    "Lainnya": 0.048342053288321536,
+    "Meja-Kursi": 0.03223620497289028,
+    "Penerangan": 0.026918692264353988,
+    "Toilet": 0.8280500866382623,
+    "WiFi": 0.03197578919252673
+   },
+   "top2": [
+    "Toilet",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "tempat sampah di toilet penuh dan meluber",
+   "clean": "tempat sampah di toilet penuh dan meluber",
+   "proba": {
+    "AC": 0.015585826575019158,
+    "Lainnya": 0.05874912966034744,
+    "Meja-Kursi": 0.0260769470566654,
+    "Penerangan": 0.017655347080302267,
+    "Toilet": 0.8670315518250458,
+    "WiFi": 0.014901197802619903
+   },
+   "top2": [
+    "Toilet",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "jaringan internet lelet bgt, buka satu halaman aja lama",
+   "clean": "jaringan internet lelet bgt buka satu halaman aja lama",
+   "proba": {
+    "AC": 0.03173831074494588,
+    "Lainnya": 0.0369445513370752,
+    "Meja-Kursi": 0.033099802635923034,
+    "Penerangan": 0.02883370040800616,
+    "Toilet": 0.026094022021732215,
+    "WiFi": 0.8432896128523175
+   },
+   "top2": [
+    "WiFi",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "wifi nya kena limit ya? gak bisa buka youtube atau drive",
+   "clean": "wifi nya kena limit ya gak bisa buka youtube atau drive",
+   "proba": {
+    "AC": 0.026043283337492715,
+    "Lainnya": 0.03308783475503163,
+    "Meja-Kursi": 0.03957046950905845,
+    "Penerangan": 0.02144463635975414,
+    "Toilet": 0.025789354889319143,
+    "WiFi": 0.854064421149344
+   },
+   "top2": [
+    "WiFi",
+    "Meja-Kursi"
+   ]
+  },
+  {
+   "text": "internet di ruang komputer lemot dan sering terputus",
+   "clean": "internet di ruang komputer lemot dan sering terputus",
+   "proba": {
+    "AC": 0.03189929028294377,
+    "Lainnya": 0.06036504393212276,
+    "Meja-Kursi": 0.0403415686664497,
+    "Penerangan": 0.04494395806418528,
+    "Toilet": 0.02148056803553892,
+    "WiFi": 0.8009695710187595
+   },
+   "top2": [
+    "WiFi",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "wifi ga bisa dipake buat zoom",
+   "clean": "wifi ga bisa dipake buat zoom",
+   "proba": {
+    "AC": 0.025792447178873634,
+    "Lainnya": 0.033246292097351575,
+    "Meja-Kursi": 0.027909389982656404,
+    "Penerangan": 0.025671539429106535,
+    "Toilet": 0.03966345607142608,
+    "WiFi": 0.8477168752405857
+   },
+   "top2": [
+    "WiFi",
+    "Toilet"
+   ]
+  },
+  {
+   "text": "password wifi salah terus, tidak bisa login",
+   "clean": "password wifi salah terus tidak bisa login",
+   "proba": {
+    "AC": 0.02226043100293415,
+    "Lainnya": 0.03036706511020326,
+    "Meja-Kursi": 0.015932870846607435,
+    "Penerangan": 0.015523667315536952,
+    "Toilet": 0.02506972896423573,
+    "WiFi": 0.8908462367604825
+   },
+   "top2": [
+    "WiFi",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "koneksi wifi lambat pas jam siang",
+   "clean": "koneksi wifi lambat pas jam siang",
+   "proba": {
+    "AC": 0.020803535798975672,
+    "Lainnya": 0.02439027918988254,
+    "Meja-Kursi": 0.021738590065150137,
+    "Penerangan": 0.020788322643901607,
+    "Toilet": 0.01933411834821646,
+    "WiFi": 0.8929451539538736
+   },
+   "top2": [
+    "WiFi",
+    "Lainnya"
+   ]
+  },
+  {
+   "text": "",
+   "clean": "",
+   "proba": {
+    "AC": 0.16189890988367026,
+    "Lainnya": 0.23659771899134263,
+    "Meja-Kursi": 0.161358383349315,
+    "Penerangan": 0.13638176077265207,
+    "Toilet": 0.14081158930684842,
+    "WiFi": 0.16295163769617155
+   },
+   "top2": [
+    "Lainnya",
+    "WiFi"
+   ]
+  },
+  {
+   "text": "   ",
+   "clean": "",
+   "proba": {
+    "AC": 0.16189890988367026,
+    "Lainnya": 0.23659771899134263,
+    "Meja-Kursi": 0.161358383349315,
+    "Penerangan": 0.13638176077265207,
+    "Toilet": 0.14081158930684842,
+    "WiFi": 0.16295163769617155
+   },
+   "top2": [
+    "Lainnya",
+    "WiFi"
+   ]
+  },
+  {
+   "text": "xyz qwerty tidak dikenal",
+   "clean": "xyz qwerty tidak dikenal",
+   "proba": {
+    "AC": 0.15442132399010297,
+    "Lainnya": 0.5030089629867935,
+    "Meja-Kursi": 0.04737650977960774,
+    "Penerangan": 0.04621738548230969,
+    "Toilet": 0.10257912008455189,
+    "WiFi": 0.1463966976766342
+   },
+   "top2": [
+    "Lainnya",
+    "AC"
+   ]
+  },
+  {
+   "text": "AC!!! PANAS BGT",
+   "clean": "ac panas bgt",
+   "proba": {
+    "AC": 0.960915065016528,
+    "Lainnya": 0.00667660693145148,
+    "Meja-Kursi": 0.008697820524198594,
+    "Penerangan": 0.007266650385107719,
+    "Toilet": 0.008908406206899819,
+    "WiFi": 0.007535450935814441
+   },
+   "top2": [
+    "AC",
+    "Toilet"
+   ]
+  },
+  {
+   "text": "wifi   lemot,,,   toilet bau",
+   "clean": "wifi lemot toilet bau",
+   "proba": {
+    "AC": 0.02246441038664947,
+    "Lainnya": 0.021658201579356707,
+    "Meja-Kursi": 0.017646803558156492,
+    "Penerangan": 0.017868712940932733,
+    "Toilet": 0.44580571059393015,
+    "WiFi": 0.4745561609409744
+   },
+   "top2": [
+    "WiFi",
+    "Toilet"
+   ]
+  }
+ ]
+}

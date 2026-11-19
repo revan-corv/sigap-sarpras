@@ -1,0 +1,1116 @@
+"use client";
+
+import React, { useState, useTransition, useMemo } from "react";
+import Link from "next/link";
+import type { StaffUser } from "@/lib/auth";
+import { logoutStaff } from "@/lib/auth";
+import {
+  type DashboardData,
+  type DashboardComplaintItem,
+  type ComplaintDetail,
+  getComplaintDetail,
+  updateComplaintStatus,
+  getDashboardData,
+} from "./actions";
+import { LibraryLogo } from "@/components/library-assets";
+import { SuggestedCategory } from "@/components/SuggestedCategory";
+
+interface DashboardClientProps {
+  staff: StaffUser;
+  initialData: DashboardData;
+}
+
+export default function DashboardClient({ staff, initialData }: DashboardClientProps) {
+  const [data, setData] = useState<DashboardData>(initialData);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [locationFilter, setLocationFilter] = useState<string>("all");
+
+  // State modal detail
+  const [selectedComplaintId, setSelectedComplaintId] = useState<number | null>(null);
+  const [detailData, setDetailData] = useState<ComplaintDetail | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+
+  // State form update status di modal
+  // newStatus diinisialisasi ke status tiket SAAT INI saat modal dibuka
+  const [newStatus, setNewStatus] = useState<"baru" | "diproses" | "selesai" | "ditolak">("baru");
+  const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
+  const [note, setNote] = useState("");
+  const [rejectionReason, setRejectionReason] = useState("");
+  const [finishPhoto, setFinishPhoto] = useState<File | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [formSuccess, setFormSuccess] = useState<string | null>(null);
+
+  // Preview foto zoom
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+
+  const [isUpdating, startUpdating] = useTransition();
+  const [isRefreshing, startRefreshing] = useTransition();
+
+  // Refresh data dari server
+  const handleRefresh = () => {
+    startRefreshing(async () => {
+      try {
+        const fresh = await getDashboardData();
+        setData(fresh);
+      } catch (err) {
+        console.error("Gagal refresh:", err);
+      }
+    });
+  };
+
+  // Filter complaints
+  const filteredComplaints = useMemo(() => {
+    return data.complaints.filter((item) => {
+      const q = searchTerm.toLowerCase().trim();
+      const matchSearch =
+        !q ||
+        item.ticket_code.toLowerCase().includes(q) ||
+        item.reporter_name.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        item.location_name.toLowerCase().includes(q);
+
+      const matchStatus = statusFilter === "all" || item.status === statusFilter;
+      const matchLocation =
+        locationFilter === "all" || String(item.location_id) === locationFilter;
+
+      return matchSearch && matchStatus && matchLocation;
+    });
+  }, [data.complaints, searchTerm, statusFilter, locationFilter]);
+
+  // Buka detail tiket
+  const handleOpenDetail = async (complaint: DashboardComplaintItem) => {
+    setSelectedComplaintId(complaint.id);
+    setLoadingDetail(true);
+    setFormError(null);
+    setFormSuccess(null);
+    // Inisialisasi newStatus dengan status tiket saat ini agar tidak mengubah status secara tidak sengaja
+    setNewStatus(complaint.status);
+    setSelectedCategoryId(complaint.category_id);
+    setNote("");
+    setRejectionReason(complaint.rejection_reason || "");
+    setFinishPhoto(null);
+
+    try {
+      const detail = await getComplaintDetail(complaint.id);
+      setDetailData(detail);
+      if (detail?.category_id) {
+        setSelectedCategoryId(detail.category_id);
+      }
+      // Perbarui status awal setelah data detail dimuat
+      if (detail?.status) {
+        setNewStatus(detail.status);
+      }
+    } catch (err) {
+      console.error("Error loading detail:", err);
+    } finally {
+      setLoadingDetail(false);
+    }
+  };
+
+  const handleCloseDetail = () => {
+    setSelectedComplaintId(null);
+    setDetailData(null);
+    setFormError(null);
+    setFormSuccess(null);
+  };
+
+  // Submit update status
+  const handleSubmitUpdate = (
+    e?: React.FormEvent,
+    directStatus?: "baru" | "diproses" | "selesai" | "ditolak"
+  ) => {
+    if (e) e.preventDefault();
+    if (!detailData) return;
+    setFormError(null);
+    setFormSuccess(null);
+
+    const targetStatus = directStatus || newStatus;
+
+    if (targetStatus === "ditolak" && !rejectionReason.trim()) {
+      setFormError("Alasan penolakan wajib dicantumkan jika tiket ditolak.");
+      return;
+    }
+
+    startUpdating(async () => {
+      const fd = new FormData();
+      fd.set("complaintId", String(detailData.id));
+      fd.set("status", targetStatus);
+      if (selectedCategoryId) {
+        fd.set("categoryId", String(selectedCategoryId));
+      }
+      if (note) fd.set("note", note);
+      if (targetStatus === "ditolak" && rejectionReason) {
+        fd.set("rejectionReason", rejectionReason);
+      }
+      if (targetStatus === "selesai" && finishPhoto) {
+        fd.set("photoSelesai", finishPhoto);
+      }
+
+      const res = await updateComplaintStatus(fd);
+      if (!res.success) {
+        setFormError(res.error);
+      } else {
+        setFormSuccess("Status berhasil diperbarui!");
+        const [freshDetail, freshData] = await Promise.all([
+          getComplaintDetail(detailData.id),
+          getDashboardData(),
+        ]);
+        if (freshDetail) setDetailData(freshDetail);
+        setData(freshData);
+      }
+    });
+  };
+
+  // Hitung persentase untuk batang proporsi ringkasan
+  const totalCount = data.stats.total;
+  const pctBaru = totalCount > 0 ? (data.stats.baru / totalCount) * 100 : 0;
+  const pctDiproses = totalCount > 0 ? (data.stats.diproses / totalCount) * 100 : 0;
+  const pctSelesai = totalCount > 0 ? (data.stats.selesai / totalCount) * 100 : 0;
+  const pctDitolak = totalCount > 0 ? (data.stats.ditolak / totalCount) * 100 : 0;
+
+  return (
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)] flex flex-col font-sans selection:bg-[var(--teal)] selection:text-white">
+      {/* ── TOP BAR (latar --card, border-b 1px --line) ── */}
+      <header className="border-b border-[var(--line)] bg-[var(--card)] px-4 sm:px-8 py-3.5 sticky top-0 z-30">
+        <div className="max-w-[1120px] mx-auto flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <LibraryLogo className="w-7 h-7 shrink-0" />
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-sm sm:text-base text-[var(--ink)] tracking-tight">
+                  SIGAP SARPRAS
+                </span>
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-[6px] bg-[var(--sage-l)] text-[var(--teal-d)] border border-[var(--sage)]">
+                  Dashboard Petugas
+                </span>
+              </div>
+              <p className="text-[11px] sm:text-xs text-[var(--ink-2)]">
+                Perpustakaan Daerah Kabupaten Bangkalan
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 sm:gap-5">
+            {/* Tautan kelola sarpras (khusus admin) */}
+            {staff.role === "admin" && (
+              <Link
+                href="/dashboard/sarpras"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                </svg>
+                <span>Kelola sarpras</span>
+              </Link>
+            )}
+
+            {/* Tautan kelola akun petugas */}
+            <Link
+              href="/dashboard/akun"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+              </svg>
+              <span>Kelola akun</span>
+            </Link>
+
+            {/* Tautan navigasi ke beranda publik */}
+            <Link
+              href="/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
+            >
+              <span>Beranda publik</span>
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+              </svg>
+            </Link>
+
+            {/* Profil Petugas & Tombol Keluar */}
+            <div className="flex items-center gap-2 sm:gap-3 pl-2 sm:pl-4 border-l border-[var(--line)]">
+              <div className="hidden sm:block text-right">
+                <p className="text-xs font-bold text-[var(--ink)] leading-tight flex items-center justify-end gap-1.5">
+                  <span>{staff.fullName}</span>
+                  <span
+                    className={`text-[9px] uppercase px-1.5 py-0.5 rounded font-extrabold ${
+                      staff.role === "admin"
+                        ? "bg-[var(--teal)] text-white"
+                        : "bg-[var(--sage-l)] text-[var(--ink-2)]"
+                    }`}
+                  >
+                    {staff.role === "admin" ? "Admin" : "Petugas"}
+                  </span>
+                </p>
+                <p className="text-[11px] text-[var(--ink-2)]">{staff.email}</p>
+              </div>
+
+              <form action={logoutStaff}>
+                <button
+                  type="submit"
+                  className="text-xs font-bold text-[var(--teal)] hover:text-[var(--teal-d)] hover:underline cursor-pointer p-1.5 min-h-[44px] inline-flex items-center"
+                >
+                  Keluar
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* ── KONTEN UTAMA ── */}
+      <main className="flex-1 max-w-[1120px] w-full mx-auto p-4 sm:p-8 space-y-6">
+        {/* Judul "Laporan masuk" (28 px, tebal 800) */}
+        <div>
+          <h1 className="text-2xl sm:text-[28px] font-extrabold text-[var(--ink)] tracking-tight">
+            Laporan masuk
+          </h1>
+          <p className="text-xs sm:text-sm text-[var(--ink-2)] mt-0.5">
+            Kelola dan perbarui perkembangan pengaduan sarana prasarana perpustakaan.
+          </p>
+        </div>
+
+        {/* ── RINGKASAN: SATU KARTU HITUNGAN DENGAN BATANG PROPORSI ── */}
+        <div className="card-v3 p-5 sm:p-6 space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+            {/* Total */}
+            <div
+              onClick={() => setStatusFilter("all")}
+              className={`p-3 rounded-[10px] cursor-pointer transition-colors ${
+                statusFilter === "all" ? "bg-[var(--sage-l)]" : "hover:bg-[var(--bg)]"
+              }`}
+            >
+              <div className="flex items-center gap-2 text-xs font-medium text-[var(--ink-2)]">
+                <span className="w-2.5 h-2.5 rounded-[2px] bg-[var(--ink)] shrink-0" />
+                <span>Total</span>
+              </div>
+              <div className="font-mono text-3xl sm:text-[34px] font-bold text-[var(--ink)] leading-none mt-2">
+                {data.stats.total}
+              </div>
+            </div>
+
+            {/* Baru */}
+            <div
+              onClick={() => setStatusFilter("baru")}
+              className={`p-3 rounded-[10px] cursor-pointer transition-colors ${
+                statusFilter === "baru" ? "bg-[var(--sage-l)]" : "hover:bg-[var(--bg)]"
+              }`}
+            >
+              <div className="flex items-center gap-2 text-xs font-medium text-[var(--ink-2)]">
+                <span className="w-2.5 h-2.5 rounded-[2px] bg-[var(--apricot)] shrink-0" />
+                <span>Baru</span>
+              </div>
+              <div className="font-mono text-3xl sm:text-[34px] font-bold text-[var(--apricot-d)] leading-none mt-2">
+                {data.stats.baru}
+              </div>
+            </div>
+
+            {/* Diproses */}
+            <div
+              onClick={() => setStatusFilter("diproses")}
+              className={`p-3 rounded-[10px] cursor-pointer transition-colors ${
+                statusFilter === "diproses" ? "bg-[var(--sage-l)]" : "hover:bg-[var(--bg)]"
+              }`}
+            >
+              <div className="flex items-center gap-2 text-xs font-medium text-[var(--ink-2)]">
+                <span className="w-2.5 h-2.5 rounded-[2px] bg-[var(--blue)] shrink-0" />
+                <span>Diproses</span>
+              </div>
+              <div className="font-mono text-3xl sm:text-[34px] font-bold text-[var(--st-proses-fg)] leading-none mt-2">
+                {data.stats.diproses}
+              </div>
+            </div>
+
+            {/* Selesai */}
+            <div
+              onClick={() => setStatusFilter("selesai")}
+              className={`p-3 rounded-[10px] cursor-pointer transition-colors ${
+                statusFilter === "selesai" ? "bg-[var(--sage-l)]" : "hover:bg-[var(--bg)]"
+              }`}
+            >
+              <div className="flex items-center gap-2 text-xs font-medium text-[var(--ink-2)]">
+                <span className="w-2.5 h-2.5 rounded-[2px] bg-[var(--teal)] shrink-0" />
+                <span>Selesai</span>
+              </div>
+              <div className="font-mono text-3xl sm:text-[34px] font-bold text-[var(--teal-d)] leading-none mt-2">
+                {data.stats.selesai}
+              </div>
+            </div>
+
+            {/* Ditolak */}
+            <div
+              onClick={() => setStatusFilter("ditolak")}
+              className={`p-3 rounded-[10px] cursor-pointer transition-colors ${
+                statusFilter === "ditolak" ? "bg-[var(--sage-l)]" : "hover:bg-[var(--bg)]"
+              }`}
+            >
+              <div className="flex items-center gap-2 text-xs font-medium text-[var(--ink-2)]">
+                <span className="w-2.5 h-2.5 rounded-[2px] bg-[var(--terra)] shrink-0" />
+                <span>Ditolak</span>
+              </div>
+              <div className="font-mono text-3xl sm:text-[34px] font-bold text-[var(--st-tolak-fg)] leading-none mt-2">
+                {data.stats.ditolak}
+              </div>
+            </div>
+          </div>
+
+          {/* Batang Proporsi 12 px bersudut bulat */}
+          <div className="pt-2">
+            <div
+              className="h-3 w-full rounded-full overflow-hidden bg-[var(--line)] flex"
+              role="progressbar"
+              aria-label="Proporsi status laporan"
+            >
+              {totalCount > 0 ? (
+                <>
+                  {pctBaru > 0 && (
+                    <div
+                      style={{ width: `${pctBaru}%` }}
+                      className="bg-[var(--apricot)] h-full transition-all"
+                      title={`Baru: ${data.stats.baru}`}
+                    />
+                  )}
+                  {pctDiproses > 0 && (
+                    <div
+                      style={{ width: `${pctDiproses}%` }}
+                      className="bg-[var(--blue)] h-full transition-all"
+                      title={`Diproses: ${data.stats.diproses}`}
+                    />
+                  )}
+                  {pctSelesai > 0 && (
+                    <div
+                      style={{ width: `${pctSelesai}%` }}
+                      className="bg-[var(--teal)] h-full transition-all"
+                      title={`Selesai: ${data.stats.selesai}`}
+                    />
+                  )}
+                  {pctDitolak > 0 && (
+                    <div
+                      style={{ width: `${pctDitolak}%` }}
+                      className="bg-[var(--terra)] h-full transition-all"
+                      title={`Ditolak: ${data.stats.ditolak}`}
+                    />
+                  )}
+                </>
+              ) : (
+                <div className="w-full h-full bg-[var(--line)]" />
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* ── TOOLBAR FILTER ── */}
+        <div className="card-v3 p-4 sm:p-5">
+          <div className="filter-toolbar-grid">
+            {/* 1. Kolom Cari */}
+            <div className="filter-col-search min-w-0">
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Cari kode tiket, nama pelapor, atau fasilitas..."
+                className="filter-control min-w-0"
+              />
+            </div>
+
+            {/* 2. Select Status */}
+            <div className="filter-col-status">
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="filter-control cursor-pointer"
+              >
+                <option value="all">Semua status</option>
+                <option value="baru">Baru ({data.stats.baru})</option>
+                <option value="diproses">Diproses ({data.stats.diproses})</option>
+                <option value="selesai">Selesai ({data.stats.selesai})</option>
+                <option value="ditolak">Ditolak ({data.stats.ditolak})</option>
+              </select>
+            </div>
+
+            {/* 3. Select Lokasi */}
+            <div className="filter-col-location">
+              <select
+                value={locationFilter}
+                onChange={(e) => setLocationFilter(e.target.value)}
+                className="filter-control cursor-pointer"
+              >
+                <option value="all">Semua lokasi</option>
+                {data.locations.map((loc) => (
+                  <option key={loc.id} value={String(loc.id)}>
+                    {loc.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* 4. Tombol Refresh & Reset Filter */}
+            <div className="filter-col-action flex flex-col md:flex-row items-stretch md:items-center gap-2">
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={isRefreshing}
+                className="filter-btn-refresh"
+                title="Perbarui data"
+              >
+                <svg
+                  className={`w-4 h-4 shrink-0 ${isRefreshing ? "animate-spin" : ""}`}
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                  />
+                </svg>
+                <span>Refresh</span>
+              </button>
+
+              {/* Reset Filter Link */}
+              {(statusFilter !== "all" || locationFilter !== "all" || searchTerm) && (
+                <div className="flex justify-end md:justify-start">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter("all");
+                      setLocationFilter("all");
+                      setSearchTerm("");
+                    }}
+                    className="text-xs font-bold text-[var(--teal)] hover:underline cursor-pointer whitespace-nowrap px-1 py-1"
+                  >
+                    Reset filter
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* ── TABEL LAPORAN (DESKTOP >= md) & KARTU RINGKAS (MOBILE < md) ── */}
+        {filteredComplaints.length === 0 ? (
+          <div className="card-v3 p-12 text-center text-[var(--ink-2)]">
+            <p className="text-sm font-bold text-[var(--ink)]">Belum ada pengaduan yang cocok</p>
+            <p className="text-xs mt-1">Coba sesuaikan kata kunci pencarian atau filter status Anda.</p>
+          </div>
+        ) : (
+          <>
+            {/* Desktop Table View (>= md) */}
+            <div className="hidden md:block card-v3 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead>
+                    <tr className="bg-[var(--sage-l)]/40 border-b border-[#E1E8DF] text-[11px] font-bold text-[var(--ink-2)] uppercase tracking-wider">
+                      <th className="px-4 py-3.5">Kode Tiket</th>
+                      <th className="px-4 py-3.5">Pelapor</th>
+                      <th className="px-4 py-3.5">Lokasi & Kategori</th>
+                      <th className="px-4 py-3.5">Keluhan</th>
+                      <th className="px-4 py-3.5">Status</th>
+                      <th className="px-4 py-3.5 text-right">Tindakan</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E1E8DF]">
+                    {filteredComplaints.map((item) => {
+                      const dateFormatted = new Date(item.created_at).toLocaleDateString("id-ID", {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      });
+
+                      const isPendingAction = item.status === "baru" || item.status === "diproses";
+
+                      return (
+                        <tr
+                          key={item.id}
+                          onClick={() => handleOpenDetail(item)}
+                          className="hover:bg-white transition-colors cursor-pointer"
+                        >
+                          {/* Kode Tiket (Courier Prime) */}
+                          <td className="px-4 py-3.5 whitespace-nowrap">
+                            <span className="font-mono font-bold text-[var(--teal-d)] text-sm">
+                              {item.ticket_code}
+                            </span>
+                            <p className="text-[11px] text-[var(--ink-2)] mt-0.5">{dateFormatted} WIB</p>
+                          </td>
+
+                          {/* Pelapor */}
+                          <td className="px-4 py-3.5">
+                            <p className="font-bold text-[var(--ink)]">{item.reporter_name}</p>
+                            <p className="text-[11px] text-[var(--ink-2)] truncate max-w-[150px]">{item.reporter_area}</p>
+                          </td>
+
+                          {/* Lokasi & Kategori */}
+                          <td className="px-4 py-3.5">
+                            <div className="font-semibold text-[var(--ink)]">
+                              {item.location_name}
+                              {item.location_floor && (
+                                <span className="text-[11px] text-[var(--ink-2)] ml-1">({item.location_floor})</span>
+                              )}
+                            </div>
+                            <div className="text-[11px] mt-0.5">
+                              {item.category_name ? (
+                                <span className="text-[var(--ink-2)]">{item.category_name}</span>
+                              ) : (
+                                <span className="font-medium text-[var(--apricot-d)]">Belum dikategorikan</span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Keluhan (line-clamp-2) */}
+                          <td className="px-4 py-3.5 max-w-xs">
+                            <p className="line-clamp-2 text-xs text-[var(--ink)]">
+                              {item.description}
+                            </p>
+                          </td>
+
+                          {/* Status */}
+                          <td className="px-4 py-3.5 whitespace-nowrap">
+                            {item.status === "baru" && (
+                              <span className="status-badge status-badge-baru">Baru</span>
+                            )}
+                            {item.status === "diproses" && (
+                              <span className="status-badge status-badge-diproses">Diproses</span>
+                            )}
+                            {item.status === "selesai" && (
+                              <span className="status-badge status-badge-selesai">Selesai</span>
+                            )}
+                            {item.status === "ditolak" && (
+                              <span className="status-badge status-badge-ditolak">Ditolak</span>
+                            )}
+                          </td>
+
+                          {/* Tombol Tindakan: "Kelola" terisi --teal untuk Baru & Diproses; "Buka" outline --teal untuk Selesai & Ditolak */}
+                          <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                            {isPendingAction ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenDetail(item);
+                                }}
+                                className="btn-teal py-1.5 px-3.5 text-xs min-h-[36px]"
+                              >
+                                Kelola
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenDetail(item);
+                                }}
+                                className="btn-ghost py-1.5 px-3.5 text-xs min-h-[36px]"
+                              >
+                                Buka
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Mobile Cards View (< md) */}
+            <div className="md:hidden space-y-3">
+              {filteredComplaints.map((item) => {
+                const dateFormatted = new Date(item.created_at).toLocaleDateString("id-ID", {
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                });
+                const isPendingAction = item.status === "baru" || item.status === "diproses";
+
+                return (
+                  <div
+                    key={item.id}
+                    onClick={() => handleOpenDetail(item)}
+                    className="card-v3 p-4 space-y-2.5 cursor-pointer bg-white"
+                  >
+                    <div className="flex items-center justify-between gap-2 border-b border-[#E1E8DF] pb-2">
+                      <span className="font-mono font-bold text-[var(--teal-d)] text-sm">
+                        {item.ticket_code}
+                      </span>
+                      {item.status === "baru" && (
+                        <span className="status-badge status-badge-baru text-[11px]">Baru</span>
+                      )}
+                      {item.status === "diproses" && (
+                        <span className="status-badge status-badge-diproses text-[11px]">Diproses</span>
+                      )}
+                      {item.status === "selesai" && (
+                        <span className="status-badge status-badge-selesai text-[11px]">Selesai</span>
+                      )}
+                      {item.status === "ditolak" && (
+                        <span className="status-badge status-badge-ditolak text-[11px]">Ditolak</span>
+                      )}
+                    </div>
+
+                    <div className="text-xs text-[var(--ink-2)] flex justify-between">
+                      <span className="font-semibold text-[var(--ink)]">{item.location_name}</span>
+                      <span>{dateFormatted}</span>
+                    </div>
+
+                    <p className="line-clamp-2 text-xs text-[var(--ink)]">
+                      {item.description}
+                    </p>
+
+                    <div className="flex items-center justify-between pt-1 border-t border-[#E1E8DF]">
+                      <span className="text-xs text-[var(--ink-2)] truncate max-w-[160px]">
+                        {item.reporter_name}
+                      </span>
+                      {isPendingAction ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenDetail(item);
+                          }}
+                          className="btn-teal py-1 px-3 text-xs min-h-[36px]"
+                        >
+                          Kelola
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenDetail(item);
+                          }}
+                          className="btn-ghost py-1 px-3 text-xs min-h-[36px]"
+                        >
+                          Buka
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </main>
+
+      {/* ── MODAL / PANEL DETAIL & KELOLA (2 Kolom Desktop: 1fr dan 380 px) ── */}
+      {selectedComplaintId !== null && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 overflow-y-auto">
+          <div className="card-v3 bg-[var(--card)] w-full max-w-4xl my-auto overflow-hidden flex flex-col max-h-[92vh]">
+            {/* Header Halaman Detail */}
+            <div className="p-4 sm:p-6 border-b border-[var(--line)] flex items-center justify-between shrink-0 bg-white">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-mono text-2xl sm:text-[28px] font-bold text-[var(--ink)]">
+                    {detailData ? detailData.ticket_code : "Memuat..."}
+                  </span>
+                  {detailData && (
+                    <span
+                      className={`status-badge ${
+                        detailData.status === "baru"
+                          ? "status-badge-baru"
+                          : detailData.status === "diproses"
+                          ? "status-badge-diproses"
+                          : detailData.status === "selesai"
+                          ? "status-badge-selesai"
+                          : "status-badge-ditolak"
+                      }`}
+                    >
+                      {detailData.status === "baru"
+                        ? "Baru"
+                        : detailData.status === "diproses"
+                        ? "Diproses"
+                        : detailData.status === "selesai"
+                        ? "Selesai"
+                        : "Ditolak"}
+                    </span>
+                  )}
+                </div>
+
+                <p className="text-xs text-[var(--ink-2)]">
+                  {detailData
+                    ? `Diajukan pada ${new Date(detailData.created_at).toLocaleDateString("id-ID", {
+                        day: "numeric",
+                        month: "long",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })} WIB`
+                    : "Mengambil data..."}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleCloseDetail}
+                className="p-2 rounded-[8px] text-[var(--ink-2)] hover:text-[var(--ink)] hover:bg-[var(--sage-l)] transition-colors cursor-pointer"
+                aria-label="Tutup modal"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            {/* Body 2 Kolom (Scrollable) */}
+            <div className="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1 text-xs sm:text-sm">
+              {loadingDetail || !detailData ? (
+                <div className="py-20 text-center text-xs text-[var(--ink-2)]">
+                  Memuat data dan berkas laporan...
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 items-start">
+                  {/* ── KOLOM KIRI (1fr) ── */}
+                  <div className="space-y-5">
+                    {/* Keluhan & Lokasi */}
+                    <div className="border border-[var(--line)] rounded-[12px] p-4 bg-white space-y-3">
+                      <div>
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--ink-2)] block mb-1">
+                          Lokasi Fasilitas
+                        </span>
+                        <p className="font-semibold text-[var(--ink)] text-sm">
+                          {detailData.location_name} {detailData.location_floor ? `(${detailData.location_floor})` : ""}
+                        </p>
+                      </div>
+
+                      <div>
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--ink-2)] block mb-1">
+                          Keluhan Pelapor
+                        </span>
+                        <p className="text-[var(--ink)] leading-relaxed whitespace-pre-line bg-[var(--bg)] p-3 rounded-[8px] border border-[var(--line)]">
+                          {detailData.description}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Foto Bukti Awal */}
+                    <div className="border border-[var(--line)] rounded-[12px] p-4 bg-white space-y-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--ink-2)] block">
+                        Foto Bukti
+                      </span>
+
+                      {detailData.photos.length === 0 ? (
+                        <p className="text-xs text-[var(--ink-2)] italic">Pelapor tidak melampirkan foto pada tiket ini.</p>
+                      ) : (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
+                          {detailData.photos.map((p) => (
+                            <div
+                              key={p.id}
+                              className="rounded-[8px] overflow-hidden border border-[var(--line)] bg-[var(--bg)] aspect-video cursor-pointer hover:border-[var(--teal)] transition-all"
+                              onClick={() => p.signed_url && setPreviewImageUrl(p.signed_url)}
+                            >
+                              {p.signed_url ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={p.signed_url}
+                                  alt={p.photo_type}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center text-[var(--ink-2)] text-xs">
+                                  Foto tidak tersedia
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Data Pelapor dengan Catatan "Hanya terlihat petugas" */}
+                    <div className="border border-[var(--line)] rounded-[12px] p-4 bg-white space-y-2.5">
+                      <div className="flex items-center justify-between border-b border-[var(--line)] pb-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--ink)]">
+                          Data Pelapor
+                        </span>
+                        <span className="text-[13px] font-bold text-[var(--apricot-d)]">
+                          Hanya terlihat petugas
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                        <div>
+                          <span className="text-[var(--ink-2)] block">Nama lengkap:</span>
+                          <span className="font-semibold text-[var(--ink)]">{detailData.reporter_name}</span>
+                        </div>
+                        <div>
+                          <span className="text-[var(--ink-2)] block">Wilayah / Asal:</span>
+                          <span className="font-semibold text-[var(--ink)]">{detailData.reporter_area}</span>
+                        </div>
+                        <div>
+                          <span className="text-[var(--ink-2)] block">Nomor WhatsApp / HP:</span>
+                          <span className="font-semibold text-[var(--ink)]">{detailData.reporter_contact}</span>
+                        </div>
+                        <div>
+                          <span className="text-[var(--ink-2)] block">Alamat email:</span>
+                          <span className="font-semibold text-[var(--ink)]">{detailData.reporter_email}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Riwayat Status sebagai Garis Waktu Vertikal (garis 2 px --field, titik 12 px --teal) */}
+                    <div className="border border-[var(--line)] rounded-[12px] p-4 bg-white space-y-3">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--ink-2)] block">
+                        Riwayat Penanganan Tiket
+                      </span>
+
+                      {detailData.logs.length === 0 ? (
+                        <p className="text-xs text-[var(--ink-2)] italic">Belum ada riwayat pembaruan status.</p>
+                      ) : (
+                        <div className="relative pl-6 space-y-4 before:content-[''] before:absolute before:left-[5px] before:top-2 before:bottom-2 before:w-[2px] before:bg-[var(--field)]">
+                          {detailData.logs.map((log) => {
+                            const logTime = new Date(log.changed_at).toLocaleDateString("id-ID", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            });
+
+                            return (
+                              <div key={log.id} className="relative">
+                                {/* Titik 12 px --teal */}
+                                <div className="absolute -left-[25px] top-1 w-3 h-3 rounded-full bg-[var(--teal)] border-2 border-white" />
+
+                                <div>
+                                  <div className="flex items-center justify-between text-xs">
+                                    <span className="font-bold text-[var(--ink)]">
+                                      Status: {log.status_after}
+                                    </span>
+                                    <span className="text-[11px] text-[var(--ink-2)]">{logTime} WIB</span>
+                                  </div>
+                                  <p className="text-[11px] text-[var(--ink-2)] mt-0.5">
+                                    Oleh: {log.changer_name || "Petugas Perpustakaan"}
+                                  </p>
+                                  {log.note && (
+                                    <p className="text-xs text-[var(--ink)] mt-1.5 p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--line)]">
+                                      &ldquo;{log.note}&rdquo;
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* ── KOLOM KANAN (380 px): KARTU TINDAK LANJUT ── */}
+                  <div className="space-y-4">
+                    <div className="border border-[var(--line)] rounded-[12px] p-4 bg-white space-y-4">
+                      <div className="border-b border-[var(--line)] pb-2">
+                        <h3 className="text-sm font-bold text-[var(--ink)]">
+                          Tindak lanjut
+                        </h3>
+                      </div>
+
+                      {formError && (
+                        <div className="p-3 rounded-[8px] border border-[var(--danger)] bg-[var(--st-tolak-bg)] text-[var(--st-tolak-fg)] text-xs font-semibold">
+                          {formError}
+                        </div>
+                      )}
+
+                      {formSuccess && (
+                        <div className="p-3 rounded-[8px] border border-[var(--teal)] bg-[var(--st-selesai-bg)] text-[var(--st-selesai-fg)] text-xs font-semibold">
+                          {formSuccess}
+                        </div>
+                      )}
+
+                      {/* Saran Kategori Otomatis */}
+                      {detailData && (
+                        <SuggestedCategory
+                          description={detailData.description}
+                          categories={data.categories}
+                          selectedCategoryId={selectedCategoryId}
+                          onSelectCategory={(catId) => setSelectedCategoryId(catId)}
+                        />
+                      )}
+
+                      {/* Tetapkan Kategori */}
+                      <div>
+                        <label className="field-label text-xs">
+                          Kategori kerusakan
+                        </label>
+                        <select
+                          value={selectedCategoryId ?? ""}
+                          onChange={(e) => setSelectedCategoryId(e.target.value ? Number(e.target.value) : null)}
+                          className="field-input py-2 text-xs"
+                        >
+                          <option value="">-- Tetapkan Kategori --</option>
+                          {data.categories.map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Ubah Status */}
+                      <div>
+                        <label className="field-label text-xs">
+                          Status tiket
+                        </label>
+                        <select
+                          value={newStatus}
+                          onChange={(e) => setNewStatus(e.target.value as "baru" | "diproses" | "selesai" | "ditolak")}
+                          className="field-input py-2 text-xs"
+                        >
+                          <option value="baru">Baru (Laporan masuk)</option>
+                          <option value="diproses">Diproses (Sedang dikerjakan)</option>
+                          <option value="selesai">Selesai (Perbaikan tuntas)</option>
+                          <option value="ditolak">Ditolak (Tidak memenuhi syarat)</option>
+                        </select>
+                      </div>
+
+                      {/* Alasan Penolakan jika ditolak */}
+                      {newStatus === "ditolak" && (
+                        <div>
+                          <label className="field-label text-xs text-[var(--danger)]">
+                            Alasan Penolakan *
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={rejectionReason}
+                            onChange={(e) => setRejectionReason(e.target.value)}
+                            placeholder="Jelaskan alasan mengapa laporan ditolak..."
+                            className="field-input text-xs"
+                            required
+                          />
+                        </div>
+                      )}
+
+                      {/* Foto Selesai jika status selesai */}
+                      {newStatus === "selesai" && (
+                        <div>
+                          <label className="field-label text-xs text-[var(--teal-d)]">
+                            Unggah Foto Bukti Selesai (Opsional)
+                          </label>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => setFinishPhoto(e.target.files?.[0] || null)}
+                            className="field-input text-xs"
+                          />
+                        </div>
+                      )}
+
+                      {/* Catatan Internal */}
+                      <div>
+                        <label className="field-label text-xs">
+                          Catatan internal petugas
+                        </label>
+                        <input
+                          type="text"
+                          value={note}
+                          onChange={(e) => setNote(e.target.value)}
+                          placeholder="Contoh: Menunggu suku cadang AC..."
+                          className="field-input py-2 text-xs"
+                        />
+                        <p className="text-[11px] text-[var(--ink-2)] mt-1">
+                          Catatan tidak dikirim ke pelapor
+                        </p>
+                      </div>
+
+                      {/* Tombol Simpan / Tandai Selesai & Tombol Tolak Laporan */}
+                      <div className="pt-2 space-y-2">
+                        {newStatus === "selesai" ? (
+                          <button
+                            type="button"
+                            onClick={() => handleSubmitUpdate(undefined, "selesai")}
+                            disabled={isUpdating}
+                            className="btn-teal w-full min-h-[44px]"
+                          >
+                            {isUpdating ? "Menyimpan..." : "Tandai selesai"}
+                          </button>
+                        ) : newStatus === "ditolak" ? (
+                          <button
+                            type="button"
+                            onClick={() => handleSubmitUpdate(undefined, "ditolak")}
+                            disabled={isUpdating}
+                            className="btn-danger-outline w-full min-h-[44px]"
+                          >
+                            {isUpdating ? "Menolak..." : "Tolak laporan"}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleSubmitUpdate()}
+                            disabled={isUpdating}
+                            className="btn-teal w-full min-h-[44px]"
+                          >
+                            {isUpdating ? "Menyimpan..." : "Simpan perubahan"}
+                          </button>
+                        )}
+
+                        {newStatus !== "ditolak" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewStatus("ditolak");
+                            }}
+                            className="btn-danger-outline w-full text-xs min-h-[40px]"
+                          >
+                            Tolak laporan
+                          </button>
+                        )}
+
+                        {newStatus === "ditolak" && (
+                          <p className="text-[11px] text-[var(--danger)] text-center">
+                            Menolak memerlukan alasan
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-4 border-t border-[var(--line)] bg-white flex justify-end shrink-0">
+              <button
+                type="button"
+                onClick={handleCloseDetail}
+                className="btn-ghost py-2 px-4 text-xs min-h-[40px]"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── PREVIEW FOTO ZOOM ── */}
+      {previewImageUrl && (
+        <div
+          className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-4 cursor-zoom-out"
+          onClick={() => setPreviewImageUrl(null)}
+        >
+          <div className="relative max-w-4xl max-h-[90vh] overflow-hidden rounded-[12px] border border-[var(--line)]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={previewImageUrl}
+              alt="Bukti foto pembesaran"
+              className="max-w-full max-h-[85vh] object-contain mx-auto"
+            />
+            <button
+              onClick={() => setPreviewImageUrl(null)}
+              className="absolute top-3 right-3 p-2 rounded-full bg-black/60 text-white hover:bg-black/90 transition-colors cursor-pointer"
+              aria-label="Tutup pratinjau foto"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

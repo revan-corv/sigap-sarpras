@@ -1,69 +1,715 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import React, { useState, useEffect, useTransition, useRef, useCallback } from "react";
+import Link from "next/link";
+import {
+  getFormOptions,
+  submitComplaint,
+  trackTicket,
+} from "./actions";
+import type {
+  FormOptions,
+  PublicTicketView,
+  SubmitResult,
+  TrackResult,
+} from "./actions";
+import {
+  LibraryLogo,
+  BookshelfIllustration,
+  WavyUnderline,
+  BookshelfFooterStrip,
+} from "@/components/library-assets";
+import { ReportStepper, StepperStatus } from "@/components/report-stepper";
+import { LocationRadioChips } from "@/components/location-chips";
+
+type TicketStatus = "baru" | "diproses" | "selesai" | "ditolak";
+
+export default function HomePage() {
+  const [activeTab, setActiveTab] = useState<"lapor" | "lacak">("lapor");
+
+  // Opsi form dari database
+  const [formOptions, setFormOptions] = useState<FormOptions>({ locations: [], categories: [] });
+  const [optionsLoading, setOptionsLoading] = useState(true);
+
+  // Form State - Tidak ada pilihan awal yang otomatis terpilih; pengguna harus memilih
+  const [locationId, setLocationId] = useState<number>(0);
+  const [reporterArea, setReporterArea] = useState("Kecamatan Bangkalan");
+  const [reporterName, setReporterName] = useState("");
+  const [reporterContact, setReporterContact] = useState("");
+  const [reporterEmail, setReporterEmail] = useState("");
+  const [description, setDescription] = useState("");
+  const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const honeypotRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    getFormOptions()
+      .then((opts) => {
+        setFormOptions(opts);
+        setOptionsLoading(false);
+      })
+      .catch(() => setOptionsLoading(false));
+  }, []);
+
+  // Submit State
+  const [isSubmitting, startSubmit] = useTransition();
+  const [submittedTicket, setSubmittedTicket] = useState<string | null>(null);
+  const [submittedLocationName, setSubmittedLocationName] = useState<string>("");
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  // Tracking State
+  const [trackingCode, setTrackingCode] = useState("");
+  const [searchedTicket, setSearchedTicket] = useState<PublicTicketView | null>(null);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [isTracking, startTracking] = useTransition();
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  // useCallback untuk menghindari re-render tidak perlu
+  const handlePhotoChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      if (e.target.files && e.target.files[0]) {
+        const file = e.target.files[0];
+        if (file.size > 3 * 1024 * 1024) {
+          alert("Ukuran file terlalu besar. Maksimal 3 MB.");
+          return;
+        }
+        setSelectedPhoto(file);
+        setPhotoPreview(URL.createObjectURL(file));
+      }
+    },
+    []
+  );
+
+  const handleRemovePhoto = useCallback(() => {
+    setSelectedPhoto(null);
+    if (photoPreview) {
+      URL.revokeObjectURL(photoPreview);
+      setPhotoPreview(null);
+    }
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }, [photoPreview]);
+
+  const handleSubmitReport = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitError(null);
+    if (!locationId) {
+      setSubmitError("Pilih lokasi fasilitas terlebih dahulu.");
+      return;
+    }
+
+    const matchedLocation = formOptions.locations.find((l) => l.id === locationId);
+    const locName = matchedLocation
+      ? `${matchedLocation.name}${matchedLocation.floor ? ` (${matchedLocation.floor})` : ""}`
+      : "Fasilitas Perpustakaan";
+
+    startSubmit(async () => {
+      const fd = new FormData();
+      fd.append("reporterName", reporterName.trim());
+      fd.append("reporterArea", reporterArea);
+      fd.append("reporterContact", reporterContact.trim());
+      fd.append("reporterEmail", reporterEmail.trim());
+      fd.append("locationId", String(locationId));
+      fd.append("description", description.trim());
+      // Honeypot: nilai harus kosong; bot biasanya mengisi field ini
+      fd.append("_hp", honeypotRef.current?.value || "");
+      if (selectedPhoto) fd.append("photo", selectedPhoto);
+      const result: SubmitResult = await submitComplaint(fd);
+      if (result.success) {
+        setSubmittedTicket(result.ticketCode);
+        setSubmittedLocationName(locName);
+      } else {
+        setSubmitError(result.error);
+      }
+    });
+  };
+
+  const handleSearchTicket = (codeOverride?: string) => {
+    const code = (codeOverride || trackingCode).trim().toUpperCase();
+    if (!code) return;
+    setHasSearched(true);
+    startTracking(async () => {
+      const result: TrackResult = await trackTicket(code);
+      setSearchedTicket(result.found ? result.ticket : null);
+    });
+  };
+
+  const copyToClipboard = (text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 2000);
+  };
+
+  const resetForm = () => {
+    setSubmittedTicket(null);
+    setSubmittedLocationName("");
+    setSubmitError(null);
+    setReporterName("");
+    setReporterArea("Kecamatan Bangkalan");
+    setReporterContact("");
+    setReporterEmail("");
+    setDescription("");
+    setLocationId(0);
+    handleRemovePhoto();
+  };
+
+  const scrollToForm = (tab: "lapor" | "lacak") => {
+    setActiveTab(tab);
+    document.getElementById("formulir-section")?.scrollIntoView({ behavior: "smooth" });
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+    <div className="flex min-h-screen flex-col bg-[var(--bg)] text-[var(--ink)] font-sans">
+      {/* ── HEADER (Tinggi 76 px, tanpa pita berwarna, di atas --bg) ── */}
+      <header className="h-[76px] flex items-center w-full">
+        <div className="max-w-[1120px] w-full mx-auto px-4 sm:px-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <LibraryLogo className="w-[30px] h-[30px] shrink-0" />
+            <div>
+              <span className="block font-bold text-sm sm:text-base text-[var(--ink)] leading-tight">
+                <span className="hidden sm:inline">Perpustakaan Daerah Bangkalan</span>
+                <span className="sm:hidden">Perpustakaan Bangkalan</span>
+              </span>
+              <span className="block text-[11px] sm:text-xs text-[var(--ink-2)]">
+                Pengaduan sarana dan prasarana
+              </span>
+            </div>
+          </div>
+
+          <Link
+            href="/login"
+            className="btn-ghost text-xs sm:text-sm py-2 px-3.5 sm:px-4"
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            <span className="hidden sm:inline">Login petugas</span>
+            <span className="sm:hidden">Login</span>
+          </Link>
         </div>
+      </header>
+
+      {/* ── KONTEN UTAMA (Maks 1120 px) ── */}
+      <main className="flex-1 max-w-[1120px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-12 sm:space-y-16">
+        {/* ── HERO SECTION (2 Kolom: 1.1fr / .9fr, gap 48, rata tengah vertikal) ── */}
+        <section className="grid grid-cols-1 lg:grid-cols-[1.1fr_.9fr] gap-8 lg:gap-12 items-center">
+          {/* Kolom Kiri */}
+          <div className="space-y-5">
+            <div className="text-xs sm:text-sm font-bold text-[var(--apricot-d)] tracking-wide">
+              Layanan pengaduan sarana dan prasarana
+            </div>
+
+            <h1 className="text-4xl sm:text-[54px] font-extrabold leading-[1.08] tracking-[-0.02em] text-[var(--ink)]">
+              Ada yang{" "}
+              <span className="relative inline-block">
+                rusak
+                <WavyUnderline />
+              </span>{" "}
+              di perpustakaan?
+            </h1>
+
+            <p className="text-base sm:text-[18px] text-[var(--ink-2)] max-w-[480px] leading-relaxed">
+              Kursi goyang, AC mati, atau toilet bermasalah? Ceritakan lewat formulir di bawah. Petugas akan memeriksanya dan kabarnya kami kirim ke email Anda.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-4 pt-1">
+              <button
+                type="button"
+                onClick={() => scrollToForm("lapor")}
+                className="btn-teal w-full sm:w-auto"
+              >
+                Tulis laporan
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToForm("lacak")}
+                className="text-sm font-bold text-[var(--teal)] hover:underline cursor-pointer py-2 px-1"
+              >
+                Lacak laporan
+              </button>
+            </div>
+
+            {/* Lembar Perjalanan Laporan di Hero */}
+            <div className="pt-2">
+              <ReportStepper status="hero-example" />
+            </div>
+          </div>
+
+          {/* Kolom Kanan: Ilustrasi rak buku */}
+          <div className="flex justify-center lg:justify-end">
+            <div className="max-w-[280px] sm:max-w-[360px] lg:max-w-[440px] w-full">
+              <BookshelfIllustration />
+            </div>
+          </div>
+        </section>
+
+        {/* ── FORMULIR SECTION (Kartu lebar penuh kontainer, padding 28x32) ── */}
+        <section id="formulir-section" className="w-full">
+          <div className="card-v3 p-4 sm:p-[28px_32px]">
+            {/* Tab segmented */}
+            <div className="tab-segmented-container mb-6 sm:mb-8 max-w-full sm:max-w-[340px]">
+              <button
+                type="button"
+                onClick={() => setActiveTab("lapor")}
+                className={`tab-segmented-btn ${activeTab === "lapor" ? "active" : ""}`}
+              >
+                Tulis laporan
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("lacak")}
+                className={`tab-segmented-btn ${activeTab === "lacak" ? "active" : ""}`}
+              >
+                Lacak tiket
+              </button>
+            </div>
+
+            {/* Tab Tulis Laporan */}
+            {activeTab === "lapor" && (
+              <div>
+                {submittedTicket ? (
+                  /* Layar Sukses (Laporan Diterima) */
+                  <div className="space-y-6">
+                    <div className="border-b border-[var(--line)] pb-4">
+                      <h2 className="text-2xl font-bold text-[var(--ink)]">
+                        Laporan diterima
+                      </h2>
+                      <p className="text-sm text-[var(--ink-2)] mt-1">
+                        Terima kasih telah membantu merawat sarana dan prasarana perpustakaan daerah.
+                      </p>
+                    </div>
+
+                    {/* Kotak Kode Tiket Bertepi Putus-putus --teal, tidak dimiringkan */}
+                    <div className="border-2 border-dashed border-[var(--teal)] bg-white rounded-[12px] p-6 text-center max-w-md mx-auto">
+                      <span className="text-xs uppercase font-mono tracking-wider text-[var(--ink-2)] block mb-1">
+                        Kode tiket
+                      </span>
+                      <span className="font-mono text-3xl font-bold tracking-wider text-[var(--teal-d)] block select-all">
+                        {submittedTicket}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(submittedTicket)}
+                        className="mt-2 text-xs font-bold text-[var(--teal)] hover:underline inline-block cursor-pointer"
+                      >
+                        {copiedCode ? "Kode tersalin" : "Salin kode tiket"}
+                      </button>
+                    </div>
+
+                    {/* Ringkasan Laporan */}
+                    <div className="max-w-md mx-auto border border-[var(--line)] rounded-[10px] bg-white p-4 space-y-2 text-xs sm:text-sm">
+                      <div className="flex justify-between items-center">
+                        <span className="text-[var(--ink-2)]">Lokasi:</span>
+                        <span className="font-semibold text-[var(--ink)] text-right">
+                          {submittedLocationName}
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-[var(--ink-2)]">Waktu dilaporkan:</span>
+                        <span className="font-semibold text-[var(--ink)]">
+                          {new Date().toLocaleDateString("id-ID", {
+                            day: "numeric",
+                            month: "long",
+                            year: "numeric",
+                          })} WIB
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-[var(--ink-2)]">Status awal:</span>
+                        <span className="status-badge status-badge-baru">
+                          Baru
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Lembar perjalanan pada tahap "Diterima" */}
+                    <div className="max-w-md mx-auto">
+                      <ReportStepper
+                        status="baru"
+                        caption="Laporan Anda sudah tercatat pada sistem. Petugas akan memverifikasi dan memperbarui status. Kami akan memberitahu Anda lewat email saat laporan selesai atau ditolak."
+                      />
+                    </div>
+
+                    <div className="flex justify-center pt-2">
+                      <button
+                        type="button"
+                        onClick={resetForm}
+                        className="btn-ghost w-full sm:w-auto"
+                      >
+                        Buat laporan baru
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  /* Form Input 2 Kolom (gap 40) */
+                  <form onSubmit={handleSubmitReport} className="space-y-6">
+                    {/* Honeypot: tersembunyi dari pengguna; bot sering mengisi field ini */}
+                    <input
+                      ref={honeypotRef}
+                      type="text"
+                      name="_hp"
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      autoComplete="off"
+                      style={{ position: "absolute", opacity: 0, height: 0, width: 0, pointerEvents: "none" }}
+                    />
+                    {submitError && (
+                      <div
+                        aria-live="polite"
+                        className="p-3.5 rounded-[10px] border border-[var(--danger)] bg-[var(--st-tolak-bg)] text-[var(--st-tolak-fg)] text-sm font-medium"
+                      >
+                        {submitError}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-10">
+                      {/* Kolom Kiri: Lokasi & Deskripsi Kerusakan */}
+                      <div className="space-y-6">
+                        {optionsLoading ? (
+                          <div className="space-y-2">
+                            <div className="h-5 w-36 bg-[var(--sage-l)] rounded" />
+                            <div className="h-12 w-full bg-[var(--sage-l)] rounded-[10px]" />
+                          </div>
+                        ) : (
+                          <LocationRadioChips
+                            locations={formOptions.locations}
+                            value={locationId}
+                            onChange={(id) => setLocationId(id)}
+                            required
+                          />
+                        )}
+
+                        <div>
+                          <label htmlFor="form-description" className="field-label">
+                            Apa yang rusak? <span className="text-[var(--danger)]">*</span>
+                          </label>
+                          <textarea
+                            id="form-description"
+                            required
+                            rows={6}
+                            value={description}
+                            onChange={(e) => setDescription(e.target.value)}
+                            placeholder="Jelaskan sarana atau fasilitas yang rusak secara singkat dan jelas..."
+                            className="field-input resize-y"
+                          />
+                          <p className="text-xs text-[var(--ink-2)] mt-1.5">
+                            Minimal 10 karakter.
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Kolom Kanan: Foto, Data Pelapor, Submit Button */}
+                      <div className="space-y-6">
+                        <div>
+                          <label className="field-label">Foto (opsional)</label>
+                          {photoPreview ? (
+                            <div className="border border-[var(--field)] rounded-[10px] p-2 bg-white inline-block">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={photoPreview}
+                                alt="Pratinjau bukti kerusakan"
+                                className="w-48 h-36 object-cover rounded-[6px]"
+                              />
+                              <button
+                                type="button"
+                                onClick={handleRemovePhoto}
+                                className="mt-2 text-xs text-[var(--danger)] font-bold hover:underline block cursor-pointer"
+                              >
+                                Hapus foto
+                              </button>
+                            </div>
+                          ) : (
+                            <label className="border-[1.5px] border-dashed border-[var(--field)] hover:border-[var(--teal)] rounded-[10px] p-4 flex flex-col items-center justify-center text-center cursor-pointer bg-white transition-colors">
+                              <svg
+                                className="w-6 h-6 text-[var(--ink-2)] mb-1"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth={1.5}
+                                aria-hidden="true"
+                              >
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+                              </svg>
+                              <span className="text-xs text-[var(--ink)] font-bold">
+                                Pilih foto dari perangkat
+                              </span>
+                              <span className="text-[11px] text-[var(--ink-2)] mt-0.5">
+                                Format JPG, PNG, atau WEBP (maksimal 3 MB)
+                              </span>
+                              <input
+                                ref={fileInputRef}
+                                type="file"
+                                accept="image/*"
+                                onChange={handlePhotoChange}
+                                className="hidden"
+                              />
+                            </label>
+                          )}
+                        </div>
+
+                        {/* Data Anda (Grid 2x2: nama, kecamatan, nomor HP, email) */}
+                        <div className="pt-2">
+                          <h3 className="field-label mb-3">Data Anda</h3>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div>
+                              <label htmlFor="user-name" className="block text-xs font-semibold text-[var(--ink-2)] mb-1">
+                                Nama lengkap <span className="text-[var(--danger)]">*</span>
+                              </label>
+                              <input
+                                id="user-name"
+                                type="text"
+                                required
+                                value={reporterName}
+                                onChange={(e) => setReporterName(e.target.value)}
+                                placeholder="Nama Anda"
+                                className="field-input"
+                              />
+                            </div>
+
+                            <div>
+                              <label htmlFor="user-area" className="block text-xs font-semibold text-[var(--ink-2)] mb-1">
+                                Asal wilayah (kecamatan) <span className="text-[var(--danger)]">*</span>
+                              </label>
+                              <select
+                                id="user-area"
+                                value={reporterArea}
+                                onChange={(e) => setReporterArea(e.target.value)}
+                                className="field-input cursor-pointer"
+                              >
+                                {[
+                                  "Kecamatan Bangkalan",
+                                  "Kecamatan Socah",
+                                  "Kecamatan Burneh",
+                                  "Kecamatan Kamal",
+                                  "Kecamatan Arosbaya",
+                                  "Kecamatan Klampis",
+                                  "Kecamatan Sepulu",
+                                  "Kecamatan Tanjungbumi",
+                                  "Kecamatan Kokop",
+                                  "Kecamatan Kwanyar",
+                                  "Kecamatan Labang",
+                                  "Kecamatan Tragah",
+                                  "Kecamatan Blega",
+                                  "Kecamatan Modung",
+                                  "Kecamatan Konang",
+                                  "Kecamatan Galis",
+                                  "Kecamatan Tanah Merah",
+                                  "Kecamatan Geger",
+                                  "Luar Kabupaten Bangkalan",
+                                ].map((k) => (
+                                  <option key={k} value={k}>
+                                    {k}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div>
+                              <label htmlFor="user-contact" className="block text-xs font-semibold text-[var(--ink-2)] mb-1">
+                                Nomor HP / WhatsApp <span className="text-[var(--danger)]">*</span>
+                              </label>
+                              <input
+                                id="user-contact"
+                                type="tel"
+                                required
+                                value={reporterContact}
+                                onChange={(e) => setReporterContact(e.target.value)}
+                                placeholder="08xxxxxxxxxx"
+                                className="field-input"
+                              />
+                            </div>
+
+                            <div>
+                              <label htmlFor="user-email" className="block text-xs font-semibold text-[var(--ink-2)] mb-1">
+                                Alamat email <span className="text-[var(--danger)]">*</span>
+                              </label>
+                              <input
+                                id="user-email"
+                                type="email"
+                                required
+                                value={reporterEmail}
+                                onChange={(e) => setReporterEmail(e.target.value)}
+                                placeholder="email@example.com"
+                                className="field-input"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Tombol Kirim & Catatan Privasi */}
+                        <div className="pt-2">
+                          <button
+                            type="submit"
+                            disabled={isSubmitting || optionsLoading}
+                            className="btn-teal w-full min-h-[44px]"
+                          >
+                            {isSubmitting ? "Mengirim laporan..." : "Kirim laporan"}
+                          </button>
+                          <p className="text-[13px] text-[var(--ink-2)] mt-2.5 text-center sm:text-left">
+                            Data Anda hanya terlihat petugas perpustakaan.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
+
+            {/* Tab Lacak Tiket */}
+            {activeTab === "lacak" && (
+              <div className="space-y-6 max-w-xl mx-auto">
+                <div>
+                  <h2 className="text-xl sm:text-2xl font-bold text-[var(--ink)]">
+                    Lacak laporan
+                  </h2>
+                  <p className="text-xs sm:text-sm text-[var(--ink-2)] mt-1">
+                    Masukkan kode tiket resmi untuk memeriksa progres tindak lanjut fasilitas. Contoh kode: <span className="font-mono font-bold text-[var(--teal-d)] whitespace-nowrap">PGD-20261026-A1B2C3</span>.
+                  </p>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2.5 w-full">
+                  <input
+                    type="text"
+                    value={trackingCode}
+                    onChange={(e) => setTrackingCode(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && handleSearchTicket()}
+                    placeholder="Masukkan kode tiket..."
+                    className="field-input font-mono uppercase placeholder:normal-case placeholder:font-sans"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleSearchTicket()}
+                    disabled={isTracking}
+                    className="btn-teal sm:w-36 shrink-0 min-h-[44px]"
+                  >
+                    {isTracking ? "Mencari..." : "Cari tiket"}
+                  </button>
+                </div>
+
+                {hasSearched && (
+                  <div className="pt-6 border-t border-[var(--line)]">
+                    {isTracking ? (
+                      <p className="text-center py-8 text-xs text-[var(--ink-2)] font-medium">
+                        Mengambil data tiket...
+                      </p>
+                    ) : searchedTicket ? (
+                      /* Hasil Lacak Publik: HANYA kode tiket, label status, lokasi, tanggal, alasan tolak, dan stepper */
+                      <div className="space-y-6 w-full">
+                        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--line)]">
+                          <div>
+                            <span className="text-[11px] uppercase tracking-wider text-[var(--ink-2)] font-mono block">
+                              Kode Tiket
+                            </span>
+                            <span className="font-mono text-xl sm:text-2xl font-bold text-[var(--teal-d)] break-anywhere">
+                              {searchedTicket.ticketCode}
+                            </span>
+                          </div>
+                          <div>
+                            {(() => {
+                              const st = searchedTicket.status as TicketStatus;
+                              const badgeClass =
+                                st === "baru"
+                                  ? "status-badge-baru"
+                                  : st === "diproses"
+                                  ? "status-badge-diproses"
+                                  : st === "selesai"
+                                  ? "status-badge-selesai"
+                                  : "status-badge-ditolak";
+                              const badgeLabel =
+                                st === "baru"
+                                  ? "Baru"
+                                  : st === "diproses"
+                                  ? "Diproses"
+                                  : st === "selesai"
+                                  ? "Selesai"
+                                  : "Ditolak";
+                              return (
+                                <span className={`status-badge ${badgeClass}`}>
+                                  {badgeLabel}
+                                </span>
+                              );
+                            })()}
+                          </div>
+                        </div>
+
+                        {/* Lembar Perjalanan Laporan sesuai status tiket */}
+                        <div className="w-full flex justify-center">
+                          <ReportStepper
+                            status={searchedTicket.status as StepperStatus}
+                            className="w-full max-w-full"
+                          />
+                        </div>
+
+                        {/* Detail Ringkas */}
+                        <div className="border border-[var(--line)] rounded-[10px] bg-white p-4 space-y-2 text-xs sm:text-sm">
+                          <div className="flex justify-between items-center py-1 border-b border-[var(--line)]/60">
+                            <span className="text-[var(--ink-2)]">Lokasi fasilitas:</span>
+                            <span className="font-semibold text-[var(--ink)] text-right">
+                              {searchedTicket.location}
+                            </span>
+                          </div>
+
+                          <div className="flex justify-between items-center py-1 border-b border-[var(--line)]/60">
+                            <span className="text-[var(--ink-2)]">Waktu dilaporkan:</span>
+                            <span className="font-semibold text-[var(--ink)]">
+                              {searchedTicket.createdAt}
+                            </span>
+                          </div>
+
+                          <div className="flex justify-between items-center py-1">
+                            <span className="text-[var(--ink-2)]">Pembaruan terakhir:</span>
+                            <span className="font-semibold text-[var(--ink)]">
+                              {searchedTicket.updatedAt}
+                            </span>
+                          </div>
+
+                          {searchedTicket.status === "ditolak" && searchedTicket.rejectionReason && (
+                            <div className="mt-3 p-3 rounded-[8px] border border-[var(--danger)] bg-[var(--st-tolak-bg)] text-[var(--st-tolak-fg)] text-xs">
+                              <span className="font-bold block mb-1">Alasan penolakan:</span>
+                              <p>{searchedTicket.rejectionReason}</p>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="text-center py-8">
+                        <p className="text-sm font-bold text-[var(--ink)]">
+                          Tiket tidak ditemukan
+                        </p>
+                        <p className="text-xs text-[var(--ink-2)] mt-1 max-w-sm mx-auto">
+                          Pastikan kode tiket yang Anda masukkan sudah sesuai.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
       </main>
+
+      {/* ── FOOTER: Strip Punggung Buku (Aset E) lalu Satu Baris Jam Layanan ── */}
+      <footer className="mt-auto w-full pt-8 pb-10">
+        <div className="max-w-[1120px] w-full mx-auto px-4 sm:px-6 space-y-4">
+          {/* Strip punggung buku (Aset E) */}
+          <div className="w-full overflow-hidden">
+            <BookshelfFooterStrip className="w-full h-14" />
+          </div>
+
+          {/* Satu baris jam layanan 13 px --ink-2 */}
+          <div className="pt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-[13px] text-[var(--ink-2)]">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span>Senin–Kamis 08.00–15.30 WIB</span>
+              <span className="hidden sm:inline">•</span>
+              <span>Jumat 08.00–15.00 WIB</span>
+              <span className="hidden sm:inline">•</span>
+              <span>Sabtu–Minggu libur</span>
+            </div>
+            <div className="text-[12px] text-[var(--ink-2)]">
+              Perpustakaan Daerah Bangkalan
+            </div>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }
