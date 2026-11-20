@@ -391,35 +391,39 @@ export async function updateComplaintStatus(formData: FormData): Promise<UpdateS
   // 1. Upload foto bukti selesai (nama file UUID acak)
   if (photoSelesai && photoSelesai.size > 0 && newStatus === "selesai") {
     const MAX_BYTES = 3 * 1024 * 1024;
-    if (photoSelesai.size <= MAX_BYTES) {
-      const arrayBuffer = await photoSelesai.arrayBuffer();
-      const buffer = Buffer.from(arrayBuffer);
-      const imageType = detectImageType(buffer);
+    if (photoSelesai.size > MAX_BYTES) {
+      return { success: false, error: "Ukuran foto bukti selesai terlalu besar. Maksimal 3 MB." };
+    }
 
-      if (imageType) {
-        const ext = IMAGE_EXT[imageType];
-        const fileName = `${complaintId}/${randomUUID()}.${ext}`;
-        const { error: uploadErr } = await supabase.storage
-          .from("bukti")
-          .upload(fileName, buffer, {
-            contentType: `image/${ext === "jpg" ? "jpeg" : ext}`,
-            upsert: true,
-          });
+    const arrayBuffer = await photoSelesai.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+    const imageType = detectImageType(buffer);
 
-        if (uploadErr) {
-          console.error("[SIGAP] Gagal upload bukti selesai:", uploadErr.message);
-        } else {
-          await supabase.from("complaint_photos").insert({
-            complaint_id: complaintId,
-            photo_path: fileName,
-            photo_type: "bukti_selesai",
-          });
-        }
-      } else {
-        console.warn("[SIGAP] File foto selesai bukan gambar valid, dilewati.");
-      }
+    if (!imageType) {
+      return {
+        success: false,
+        error: "Format foto bukti selesai tidak didukung. Unggah file JPEG, PNG, atau WEBP yang valid.",
+      };
+    }
+
+    const ext = IMAGE_EXT[imageType];
+    const fileName = `${complaintId}/${randomUUID()}.${ext}`;
+    const { error: uploadErr } = await supabase.storage
+      .from("bukti")
+      .upload(fileName, buffer, {
+        contentType: `image/${ext === "jpg" ? "jpeg" : ext}`,
+        upsert: true,
+      });
+
+    if (uploadErr) {
+      console.error("[SIGAP] Gagal upload bukti selesai:", uploadErr.message);
+      return { success: false, error: "Gagal mengunggah foto bukti selesai. Silakan coba lagi." };
     } else {
-      console.warn("[SIGAP] Foto selesai melebihi 3 MB, dilewati.");
+      await supabase.from("complaint_photos").insert({
+        complaint_id: complaintId,
+        photo_path: fileName,
+        photo_type: "bukti_selesai",
+      });
     }
   }
 

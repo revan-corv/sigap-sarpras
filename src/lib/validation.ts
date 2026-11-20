@@ -41,7 +41,7 @@ export const submitComplaintSchema = z.object({
 export type SubmitComplaintInput = z.infer<typeof submitComplaintSchema>;
 
 // ─────────────────────────────────────────
-// Magic Bytes Detection
+// Magic Bytes Detection — Gambar
 // ─────────────────────────────────────────
 const JPEG_MAGIC = [0xff, 0xd8, 0xff];
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47];
@@ -77,6 +77,79 @@ export function detectImageType(buf: Buffer): AllowedImageType | null {
   if (bytesMatch(buf, 0, WEBP_RIFF) && bytesMatch(buf, 8, WEBP_WEBP)) return "webp";
   return null;
 }
+
+// ─────────────────────────────────────────
+// Magic Bytes Detection — Video
+// ─────────────────────────────────────────
+
+// MP4/MOV: bytes 4-7 = "ftyp" (0x66 0x74 0x79 0x70)
+// File size (4 bytes) di offset 0, tipe box "ftyp" di offset 4.
+const FTYP_MAGIC = [0x66, 0x74, 0x79, 0x70];
+
+// Daftar brand ftyp untuk MP4 vs MOV
+const MP4_BRANDS = ["isom", "iso2", "mp41", "mp42", "M4V ", "f4v ", "avc1", "dash", "iso3", "iso4", "iso5", "iso6"];
+const MOV_BRANDS = ["qt  "];
+
+export type AllowedVideoType = "mp4" | "mov";
+export type AllowedMediaType = AllowedImageType | AllowedVideoType;
+
+export interface MediaDetectionResult {
+  type: AllowedMediaType;
+  contentType: string;
+  ext: string;
+  kind: "image" | "video";
+}
+
+/** Baca 4 byte sebagai ASCII string dari offset tertentu */
+function read4Str(buf: Buffer, offset: number): string {
+  if (buf.length < offset + 4) return "";
+  return String.fromCharCode(buf[offset], buf[offset + 1], buf[offset + 2], buf[offset + 3]);
+}
+
+/**
+ * Deteksi media (gambar, video) berdasarkan magic bytes.
+ * Mengembalikan null untuk format yang tidak diizinkan.
+ */
+export function detectMediaType(buf: Buffer): MediaDetectionResult | null {
+  if (buf.length < 12) return null;
+
+  // ── Gambar ──
+  const imgType = detectImageType(buf);
+  if (imgType) {
+    return {
+      type: imgType,
+      contentType: imgType === "jpeg" ? "image/jpeg" : imgType === "png" ? "image/png" : "image/webp",
+      ext: IMAGE_EXT[imgType],
+      kind: "image",
+    };
+  }
+
+  // ── MP4 / MOV (ftyp box) ──
+  if (buf.length >= 12 && bytesMatch(buf, 4, FTYP_MAGIC)) {
+    const brand = read4Str(buf, 8);
+    if (MP4_BRANDS.includes(brand) || brand.startsWith("mp4")) {
+      return { type: "mp4", contentType: "video/mp4", ext: "mp4", kind: "video" };
+    }
+    if (MOV_BRANDS.includes(brand) || brand === "qt  ") {
+      return { type: "mov", contentType: "video/quicktime", ext: "mov", kind: "video" };
+    }
+    // Brand tidak dikenal tapi ada ftyp box — anggap mp4
+    return { type: "mp4", contentType: "video/mp4", ext: "mp4", kind: "video" };
+  }
+
+  return null;
+}
+
+// Batas ukuran per jenis media (bytes)
+export const MEDIA_SIZE_LIMITS: Record<"image" | "video", number> = {
+  image: 3 * 1024 * 1024,   // 3 MB
+  video: 30 * 1024 * 1024,  // 30 MB
+};
+
+export const MEDIA_SIZE_LABELS: Record<"image" | "video", string> = {
+  image: "3 MB",
+  video: "30 MB",
+};
 
 // ─────────────────────────────────────────
 // Status Transition Map

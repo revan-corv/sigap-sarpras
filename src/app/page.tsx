@@ -38,10 +38,20 @@ export default function HomePage() {
   const [reporterContact, setReporterContact] = useState("");
   const [reporterEmail, setReporterEmail] = useState("");
   const [description, setDescription] = useState("");
-  const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null);
-  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+
+  // Multi-media state (maks 5 file: foto / video)
+  const [selectedMedia, setSelectedMedia] = useState<File[]>([]);
+  const [mediaPreviews, setMediaPreviews] = useState<{ url: string; kind: "image" | "video" }[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const honeypotRef = useRef<HTMLInputElement>(null);
+
+  const MAX_MEDIA = 5;
+
+  // Helper: tentukan kind dari MIME type (client-side, hanya untuk preview)
+  const getClientKind = (file: File): "image" | "video" => {
+    if (file.type.startsWith("video/")) return "video";
+    return "image";
+  };
 
   useEffect(() => {
     getFormOptions()
@@ -66,29 +76,68 @@ export default function HomePage() {
   const [copiedCode, setCopiedCode] = useState(false);
 
   // useCallback untuk menghindari re-render tidak perlu
-  const handlePhotoChange = useCallback(
+  const handleMediaChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      if (e.target.files && e.target.files[0]) {
-        const file = e.target.files[0];
-        if (file.size > 3 * 1024 * 1024) {
-          alert("Ukuran file terlalu besar. Maksimal 3 MB.");
-          return;
-        }
-        setSelectedPhoto(file);
-        setPhotoPreview(URL.createObjectURL(file));
+      // Konstanta batas ukuran didefinisikan di dalam callback agar stabil
+      const SIZE_LIMITS: Record<"image" | "video", number> = {
+        image: 3 * 1024 * 1024,
+        video: 30 * 1024 * 1024,
+      };
+      const SIZE_LABELS: Record<"image" | "video", string> = {
+        image: "3 MB", video: "30 MB",
+      };
+
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+
+      const remaining = MAX_MEDIA - selectedMedia.length;
+      if (remaining <= 0) {
+        alert(`Maksimal ${MAX_MEDIA} media yang dapat diunggah.`);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+        return;
       }
+
+      const toAdd = files.slice(0, remaining);
+      const errors: string[] = [];
+      const valid: File[] = [];
+      const previews: { url: string; kind: "image" | "video" }[] = [];
+
+      for (const file of toAdd) {
+        const kind = getClientKind(file);
+        const limit = SIZE_LIMITS[kind];
+        if (file.size > limit) {
+          errors.push(`"${file.name}" terlalu besar. Maksimal ${SIZE_LABELS[kind]} untuk ${kind === "image" ? "gambar" : "video"}.`);
+          continue;
+        }
+        valid.push(file);
+        previews.push({
+          url: kind === "image" ? URL.createObjectURL(file) : "",
+          kind,
+        });
+      }
+
+      if (errors.length) {
+        alert(errors.join("\n"));
+      }
+
+      if (valid.length) {
+        setSelectedMedia((prev) => [...prev, ...valid]);
+        setMediaPreviews((prev) => [...prev, ...previews]);
+      }
+
+      if (fileInputRef.current) fileInputRef.current.value = "";
     },
-    []
+    [selectedMedia]
   );
 
-  const handleRemovePhoto = useCallback(() => {
-    setSelectedPhoto(null);
-    if (photoPreview) {
-      URL.revokeObjectURL(photoPreview);
-      setPhotoPreview(null);
-    }
-    if (fileInputRef.current) fileInputRef.current.value = "";
-  }, [photoPreview]);
+  const handleRemoveMedia = useCallback((index: number) => {
+    setSelectedMedia((prev) => prev.filter((_, i) => i !== index));
+    setMediaPreviews((prev) => {
+      const item = prev[index];
+      if (item && item.url) URL.revokeObjectURL(item.url);
+      return prev.filter((_, i) => i !== index);
+    });
+  }, []);
 
   const handleSubmitReport = (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,7 +162,8 @@ export default function HomePage() {
       fd.append("description", description.trim());
       // Honeypot: nilai harus kosong; bot biasanya mengisi field ini
       fd.append("_hp", honeypotRef.current?.value || "");
-      if (selectedPhoto) fd.append("photo", selectedPhoto);
+      // Tambahkan setiap media file
+      selectedMedia.forEach((f) => fd.append("media", f));
       const result: SubmitResult = await submitComplaint(fd);
       if (result.success) {
         setSubmittedTicket(result.ticketCode);
@@ -150,7 +200,11 @@ export default function HomePage() {
     setReporterEmail("");
     setDescription("");
     setLocationId(0);
-    handleRemovePhoto();
+    // Revoke semua URL preview sebelum reset
+    mediaPreviews.forEach((p) => { if (p.url) URL.revokeObjectURL(p.url); });
+    setSelectedMedia([]);
+    setMediaPreviews([]);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   const scrollToForm = (tab: "lapor" | "lacak") => {
@@ -398,24 +452,52 @@ export default function HomePage() {
                       {/* Kolom Kanan: Foto, Data Pelapor, Submit Button */}
                       <div className="space-y-6">
                         <div>
-                          <label className="field-label">Foto (opsional)</label>
-                          {photoPreview ? (
-                            <div className="border border-[var(--field)] rounded-[10px] p-2 bg-white inline-block">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={photoPreview}
-                                alt="Pratinjau bukti kerusakan"
-                                className="w-48 h-36 object-cover rounded-[6px]"
-                              />
-                              <button
-                                type="button"
-                                onClick={handleRemovePhoto}
-                                className="mt-2 text-xs text-[var(--danger)] font-bold hover:underline block cursor-pointer"
-                              >
-                                Hapus foto
-                              </button>
+                          <label className="field-label">
+                            Media bukti <span className="text-[var(--ink-2)] font-normal">(opsional, maks {MAX_MEDIA} file)</span>
+                          </label>
+
+                          {/* Grid Preview Media */}
+                          {mediaPreviews.length > 0 && (
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-3">
+                              {mediaPreviews.map((prev, i) => (
+                                <div key={i} className="relative group border border-[var(--field)] rounded-[8px] overflow-hidden bg-white">
+                                  {prev.kind === "image" && prev.url ? (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img
+                                      src={prev.url}
+                                      alt={`Pratinjau media ${i + 1}`}
+                                      className="w-full h-24 object-cover"
+                                    />
+                                  ) : (
+                                    <div className="w-full h-24 flex flex-col items-center justify-center bg-[var(--sage-l)] gap-1">
+                                      <svg className="w-7 h-7 text-[var(--teal-d)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 10l4.553-2.069A1 1 0 0121 8.882v6.236a1 1 0 01-1.447.894L15 14M3 8a2 2 0 012-2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8z" />
+                                      </svg>
+                                      <span className="text-[10px] font-semibold text-[var(--teal-d)]">Video</span>
+                                    </div>
+                                  )}
+                                  {/* Nama file */}
+                                  <div className="px-1.5 py-1 text-[10px] text-[var(--ink-2)] truncate leading-tight">
+                                    {selectedMedia[i]?.name ?? ""}
+                                  </div>
+                                  {/* Tombol hapus */}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveMedia(i)}
+                                    aria-label={`Hapus media ${i + 1}`}
+                                    className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+                                  >
+                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+                                    </svg>
+                                  </button>
+                                </div>
+                              ))}
                             </div>
-                          ) : (
+                          )}
+
+                          {/* Tombol Tambah Media */}
+                          {selectedMedia.length < MAX_MEDIA && (
                             <label className="border-[1.5px] border-dashed border-[var(--field)] hover:border-[var(--teal)] rounded-[10px] p-4 flex flex-col items-center justify-center text-center cursor-pointer bg-white transition-colors">
                               <svg
                                 className="w-6 h-6 text-[var(--ink-2)] mb-1"
@@ -428,19 +510,29 @@ export default function HomePage() {
                                 <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
                               </svg>
                               <span className="text-xs text-[var(--ink)] font-bold">
-                                Pilih foto dari perangkat
+                                {selectedMedia.length === 0 ? "Pilih media dari perangkat" : `Tambah media lagi (${selectedMedia.length}/${MAX_MEDIA})`}
                               </span>
                               <span className="text-[11px] text-[var(--ink-2)] mt-0.5">
-                                Format JPG, PNG, atau WEBP (maksimal 3 MB)
+                                Foto (JPG/PNG/WEBP ≤3 MB), Video (MP4/MOV ≤30 MB)
                               </span>
                               <input
                                 ref={fileInputRef}
                                 type="file"
-                                accept="image/*"
-                                onChange={handlePhotoChange}
+                                accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
+                                multiple
+                                onChange={handleMediaChange}
                                 className="hidden"
                               />
                             </label>
+                          )}
+
+                          {selectedMedia.length >= MAX_MEDIA && (
+                            <p className="text-[11px] text-[var(--ink-2)] mt-1.5 text-center">
+                              Batas {MAX_MEDIA} media tercapai.{" "}
+                              <button type="button" onClick={() => handleRemoveMedia(selectedMedia.length - 1)} className="text-[var(--danger)] font-bold hover:underline cursor-pointer">
+                                Hapus salah satu
+                              </button>{" "}untuk menambah lagi.
+                            </p>
                           )}
                         </div>
 

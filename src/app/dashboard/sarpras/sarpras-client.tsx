@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
+import React, { useState, useTransition, useRef, useCallback } from "react";
 import Link from "next/link";
 import { logoutStaff, type StaffUser } from "@/lib/auth";
 import { LibraryLogo } from "@/components/library-assets";
+import { Toast, type ToastItem } from "@/components/toast";
 import {
   type SarprasData,
   type LocationItem,
@@ -33,11 +34,22 @@ export default function SarprasClient({ initialData, staff }: SarprasClientProps
   // Search filter
   const [searchTerm, setSearchTerm] = useState("");
 
-  // Feedback State
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  // Toast Notification State
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const showToast = useCallback((message: string, type: "success" | "error") => {
+    const id = `${Date.now()}-${Math.random()}`;
+    setToasts((prev) => [...prev, { id, message, type }]);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
 
   const [isPending, startTransition] = useTransition();
+
+  // Drag-and-drop state
+  const dragIdRef = useRef<number | null>(null);
 
   // Modal State - Lokasi
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
@@ -66,8 +78,7 @@ export default function SarprasClient({ initialData, staff }: SarprasClientProps
   };
 
   const clearFeedback = () => {
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    // No-op; toast handles its own lifecycle
   };
 
   // ── Lokasi Modal Handlers ──
@@ -105,11 +116,11 @@ export default function SarprasClient({ initialData, staff }: SarprasClientProps
       }
 
       if (res.success) {
-        setSuccessMessage(res.message ?? "Data lokasi berhasil disimpan.");
+        showToast(res.message ?? "Data lokasi berhasil disimpan.", "success");
         setIsLocationModalOpen(false);
         await refreshData();
       } else {
-        setErrorMessage(res.error);
+        showToast(res.error, "error");
       }
     });
   };
@@ -119,10 +130,10 @@ export default function SarprasClient({ initialData, staff }: SarprasClientProps
     startTransition(async () => {
       const res = await toggleLocationStatus(loc.id, loc.is_active);
       if (res.success) {
-        setSuccessMessage(res.message ?? "Status lokasi berhasil diperbarui.");
+        showToast(res.message ?? "Status lokasi berhasil diperbarui.", "success");
         await refreshData();
       } else {
-        setErrorMessage(res.error);
+        showToast(res.error, "error");
       }
     });
   };
@@ -159,11 +170,11 @@ export default function SarprasClient({ initialData, staff }: SarprasClientProps
       }
 
       if (res.success) {
-        setSuccessMessage(res.message ?? "Data kategori berhasil disimpan.");
+        showToast(res.message ?? "Data kategori berhasil disimpan.", "success");
         setIsCategoryModalOpen(false);
         await refreshData();
       } else {
-        setErrorMessage(res.error);
+        showToast(res.error, "error");
       }
     });
   };
@@ -173,10 +184,10 @@ export default function SarprasClient({ initialData, staff }: SarprasClientProps
     startTransition(async () => {
       const res = await toggleCategoryStatus(cat.id, cat.is_active);
       if (res.success) {
-        setSuccessMessage(res.message ?? "Status kategori berhasil diperbarui.");
+        showToast(res.message ?? "Status kategori berhasil diperbarui.", "success");
         await refreshData();
       } else {
-        setErrorMessage(res.error);
+        showToast(res.error, "error");
       }
     });
   };
@@ -195,11 +206,11 @@ export default function SarprasClient({ initialData, staff }: SarprasClientProps
       }
 
       if (res.success) {
-        setSuccessMessage(res.message ?? "Data berhasil dihapus.");
+        showToast(res.message ?? "Data berhasil dihapus.", "success");
         setDeleteTarget(null);
         await refreshData();
       } else {
-        setErrorMessage(res.error);
+        showToast(res.error, "error");
         setDeleteTarget(null);
       }
     });
@@ -207,30 +218,114 @@ export default function SarprasClient({ initialData, staff }: SarprasClientProps
 
   // ── Handler Urutan (Naik / Turun) ──
   const handleMoveLocation = (id: number, direction: "up" | "down") => {
-    clearFeedback();
     startTransition(async () => {
       const res = await moveLocation(id, direction);
       if (res.success) {
-        if (res.message) setSuccessMessage(res.message);
         await refreshData();
       } else {
-        setErrorMessage(res.error);
+        showToast(res.error, "error");
       }
     });
   };
 
   const handleMoveCategory = (id: number, direction: "up" | "down") => {
-    clearFeedback();
     startTransition(async () => {
       const res = await moveCategory(id, direction);
       if (res.success) {
-        if (res.message) setSuccessMessage(res.message);
         await refreshData();
       } else {
-        setErrorMessage(res.error);
+        showToast(res.error, "error");
       }
     });
   };
+
+  // ── Drag-and-Drop Handlers Lokasi ──
+  const handleLocDragStart = useCallback((e: React.DragEvent, id: number) => {
+    dragIdRef.current = id;
+    e.dataTransfer.effectAllowed = "move";
+    (e.currentTarget as HTMLElement).classList.add("drag-row-dragging");
+  }, []);
+
+  const handleLocDragEnd = useCallback((e: React.DragEvent) => {
+    (e.currentTarget as HTMLElement).classList.remove("drag-row-dragging");
+  }, []);
+
+  const handleLocDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    (e.currentTarget as HTMLElement).classList.add("drag-row-over");
+  }, []);
+
+  const handleLocDragLeave = useCallback((e: React.DragEvent) => {
+    (e.currentTarget as HTMLElement).classList.remove("drag-row-over");
+  }, []);
+
+  const handleLocDrop = useCallback((e: React.DragEvent, targetId: number) => {
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).classList.remove("drag-row-over");
+    const fromId = dragIdRef.current;
+    if (!fromId || fromId === targetId) return;
+    dragIdRef.current = null;
+
+    // Tentukan arah berdasarkan posisi dalam array
+    const fromIndex = data.locations.findIndex((l) => l.id === fromId);
+    const toIndex = data.locations.findIndex((l) => l.id === targetId);
+    if (fromIndex === -1 || toIndex === -1) return;
+
+    // Lakukan swap berurutan
+    const steps = Math.abs(toIndex - fromIndex);
+    const dir = toIndex > fromIndex ? "down" : "up";
+
+    startTransition(async () => {
+      for (let i = 0; i < steps; i++) {
+        await moveLocation(fromId, dir);
+      }
+      await refreshData();
+    });
+  }, [data.locations, startTransition]);
+
+  // ── Drag-and-Drop Handlers Kategori ──
+  const handleCatDragStart = useCallback((e: React.DragEvent, id: number) => {
+    dragIdRef.current = id;
+    e.dataTransfer.effectAllowed = "move";
+    (e.currentTarget as HTMLElement).classList.add("drag-row-dragging");
+  }, []);
+
+  const handleCatDragEnd = useCallback((e: React.DragEvent) => {
+    (e.currentTarget as HTMLElement).classList.remove("drag-row-dragging");
+  }, []);
+
+  const handleCatDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    (e.currentTarget as HTMLElement).classList.add("drag-row-over");
+  }, []);
+
+  const handleCatDragLeave = useCallback((e: React.DragEvent) => {
+    (e.currentTarget as HTMLElement).classList.remove("drag-row-over");
+  }, []);
+
+  const handleCatDrop = useCallback((e: React.DragEvent, targetId: number) => {
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).classList.remove("drag-row-over");
+    const fromId = dragIdRef.current;
+    if (!fromId || fromId === targetId) return;
+    dragIdRef.current = null;
+
+    const fromIndex = data.categories.findIndex((c) => c.id === fromId);
+    const toIndex = data.categories.findIndex((c) => c.id === targetId);
+    if (fromIndex === -1 || toIndex === -1) return;
+
+    const steps = Math.abs(toIndex - fromIndex);
+    const dir = toIndex > fromIndex ? "down" : "up";
+
+    startTransition(async () => {
+      for (let i = 0; i < steps; i++) {
+        await moveCategory(fromId, dir);
+      }
+      await refreshData();
+    });
+  }, [data.categories, startTransition]);
 
   // Filtered lists
   const filteredLocations = data.locations.filter((loc) => {
@@ -348,40 +443,15 @@ export default function SarprasClient({ initialData, staff }: SarprasClientProps
           </div>
         </div>
 
-        {/* Feedback Banners */}
-        {errorMessage && (
-          <div className="mb-6 p-4 rounded-[10px] bg-[var(--st-tolak-bg)] border border-[var(--danger)] text-[var(--st-tolak-fg)] text-xs sm:text-sm font-medium flex items-start justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <svg className="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              <span>{errorMessage}</span>
-            </div>
-            <button
-              onClick={() => setErrorMessage(null)}
-              className="text-[var(--danger)] hover:opacity-80 p-1"
-            >
-              ✕
-            </button>
-          </div>
-        )}
-
-        {successMessage && (
-          <div className="mb-6 p-4 rounded-[10px] bg-[var(--st-selesai-bg)] border border-[var(--teal)] text-[var(--st-selesai-fg)] text-xs sm:text-sm font-medium flex items-start justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <svg className="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              <span>{successMessage}</span>
-            </div>
-            <button
-              onClick={() => setSuccessMessage(null)}
-              className="text-[var(--teal)] hover:opacity-80 p-1"
-            >
-              ✕
-            </button>
-          </div>
-        )}
+        {/* Feedback Banners → Toast */}
+        {toasts.map((t) => (
+          <Toast
+            key={t.id}
+            message={t.message}
+            type={t.type}
+            onClose={() => dismissToast(t.id)}
+          />
+        ))}
 
         {/* Tab Switcher & Search Bar */}
         <div className="bg-white rounded-[14px] border border-[var(--line)] p-3 sm:p-4 mb-6 shadow-xs">
@@ -491,7 +561,16 @@ export default function SarprasClient({ initialData, staff }: SarprasClientProps
                     </tr>
                   ) : (
                     filteredLocations.map((loc, index) => (
-                      <tr key={loc.id} className="hover:bg-[var(--bg)]/40 transition-colors">
+                      <tr
+                        key={loc.id}
+                        draggable={!searchTerm && !isPending}
+                        onDragStart={(e) => handleLocDragStart(e, loc.id)}
+                        onDragEnd={handleLocDragEnd}
+                        onDragOver={handleLocDragOver}
+                        onDragLeave={handleLocDragLeave}
+                        onDrop={(e) => handleLocDrop(e, loc.id)}
+                        className={`hover:bg-[var(--bg)]/40 transition-colors ${!searchTerm && !isPending ? "cursor-grab active:cursor-grabbing" : ""}`}
+                      >
                         <td className="py-3 px-3 text-center">
                           <div className="inline-flex items-center justify-center gap-1.5">
                             <span className="w-5 text-center text-xs font-bold text-[var(--ink-2)]">
@@ -617,7 +696,16 @@ export default function SarprasClient({ initialData, staff }: SarprasClientProps
                       </tr>
                     ) : (
                       filteredCategories.map((cat, index) => (
-                        <tr key={cat.id} className="hover:bg-[var(--bg)]/40 transition-colors">
+                        <tr
+                          key={cat.id}
+                          draggable={!searchTerm && !isPending}
+                          onDragStart={(e) => handleCatDragStart(e, cat.id)}
+                          onDragEnd={handleCatDragEnd}
+                          onDragOver={handleCatDragOver}
+                          onDragLeave={handleCatDragLeave}
+                          onDrop={(e) => handleCatDrop(e, cat.id)}
+                          className={`hover:bg-[var(--bg)]/40 transition-colors ${!searchTerm && !isPending ? "cursor-grab active:cursor-grabbing" : ""}`}
+                        >
                           <td className="py-3 px-3 text-center">
                             <div className="inline-flex items-center justify-center gap-1.5">
                               <span className="w-5 text-center text-xs font-bold text-[var(--ink-2)]">

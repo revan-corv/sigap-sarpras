@@ -63,6 +63,39 @@
   --color-ledger-line: var(--ledger-line);
 }
 
+/* ── Animasi Toast ── */
+@keyframes slide-in-right {
+  from {
+    transform: translateX(calc(100% + 1.25rem));
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes toast-shrink {
+  from { width: 100%; }
+  to   { width: 0%; }
+}
+
+.animate-slide-in-right {
+  animation: slide-in-right 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ── Animasi drag-and-drop ── */
+.drag-row-over {
+  background-color: var(--sage-l) !important;
+  outline: 2px dashed var(--teal);
+  outline-offset: -2px;
+}
+
+.drag-row-dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+
 html {
   overflow-x: clip;
   -webkit-text-size-adjust: 100%;

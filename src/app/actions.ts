@@ -15,6 +15,9 @@ import {
   submitComplaintSchema,
   detectImageType,
   IMAGE_EXT,
+  detectMediaType,
+  MEDIA_SIZE_LIMITS,
+  MEDIA_SIZE_LABELS,
 } from "../lib/validation";
 import type {
   Database_Location,
@@ -227,30 +230,85 @@ export async function submitComplaint(formData: FormData): Promise<SubmitResult>
     };
   }
 
-  // ── Foto: validasi ukuran dan magic bytes di server ──
-  const photoFile = formData.get("photo") as File | null;
-  let photoBuffer: Buffer | null = null;
-  let photoExt: string | null = null;
+  // ── Media: validasi dan upload hingga 5 file (foto/video) ──
+  const MAX_MEDIA = 5;
+  const mediaFiles = (formData.getAll("media") as File[]).filter(
+    (f) => f && f.size > 0
+  );
 
-  if (photoFile && photoFile.size > 0) {
-    const MAX_BYTES = 3 * 1024 * 1024; // 3 MB
-    if (photoFile.size > MAX_BYTES) {
-      return { success: false, error: "Ukuran foto terlalu besar. Maksimal 3 MB." };
-    }
+  if (mediaFiles.length > MAX_MEDIA) {
+    return {
+      success: false,
+      error: `Maksimal ${MAX_MEDIA} media yang dapat diunggah sekaligus.`,
+    };
+  }
 
-    const arrayBuffer = await photoFile.arrayBuffer();
+  // Validasi setiap file sebelum insert ke database
+  const validatedMedia: Array<{
+    buffer: Buffer;
+    ext: string;
+    contentType: string;
+    photoType: string;
+  }> = [];
+
+  for (const file of mediaFiles) {
+    const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
-    const imageType = detectImageType(buffer);
+    const detected = detectMediaType(buffer);
 
-    if (!imageType) {
+    if (!detected) {
       return {
         success: false,
-        error: "Format file tidak didukung. Unggah file JPEG, PNG, atau WEBP yang valid.",
+        error:
+          "Format file tidak didukung. Unggah file JPEG, PNG, WEBP, MP4, atau MOV yang valid.",
       };
     }
 
-    photoBuffer = buffer;
-    photoExt = IMAGE_EXT[imageType];
+    const sizeLimit = MEDIA_SIZE_LIMITS[detected.kind];
+    if (file.size > sizeLimit) {
+      return {
+        success: false,
+        error: `Ukuran ${detected.kind === "image" ? "gambar" : "video"} terlalu besar. Maksimal ${MEDIA_SIZE_LABELS[detected.kind]}.`,
+      };
+    }
+
+    // Semua media dari pelapor dikelompokkan sebagai 'bukti_awal'
+    // untuk kompatibilitas constraint database ('bukti_awal' | 'bukti_selesai').
+    // Jenis media (foto, video) dibedakan secara otomatis lewat ekstensi file.
+    const photoType = "bukti_awal";
+
+    validatedMedia.push({
+      buffer,
+      ext: detected.ext,
+      contentType: detected.contentType,
+      photoType,
+    });
+  }
+
+  // Fallback: jika tidak ada media baru, cek field "photo" lama untuk kompatibilitas
+  if (validatedMedia.length === 0) {
+    const photoFile = formData.get("photo") as File | null;
+    if (photoFile && photoFile.size > 0) {
+      const MAX_BYTES = MEDIA_SIZE_LIMITS["image"];
+      if (photoFile.size > MAX_BYTES) {
+        return { success: false, error: "Ukuran foto terlalu besar. Maksimal 3 MB." };
+      }
+      const arrayBuffer = await photoFile.arrayBuffer();
+      const buffer = Buffer.from(arrayBuffer);
+      const imageType = detectImageType(buffer);
+      if (!imageType) {
+        return {
+          success: false,
+          error: "Format file tidak didukung. Unggah file JPEG, PNG, atau WEBP yang valid.",
+        };
+      }
+      validatedMedia.push({
+        buffer,
+        ext: IMAGE_EXT[imageType],
+        contentType: `image/${imageType === "jpeg" ? "jpeg" : imageType}`,
+        photoType: "bukti_awal",
+      });
+    }
   }
 
   // ── Buat kode tiket dan simpan laporan ──
@@ -277,13 +335,13 @@ export async function submitComplaint(formData: FormData): Promise<SubmitResult>
     return { success: false, error: "Gagal menyimpan laporan. Silakan coba lagi." };
   }
 
-  // ── Upload foto bukti (nama file acak dengan UUID) ──
-  if (photoBuffer && photoExt) {
-    const fileName = `${complaint.id}/${randomUUID()}.${photoExt}`;
+  // ── Upload media (foto/video) ──
+  for (const media of validatedMedia) {
+    const fileName = `${complaint.id}/${randomUUID()}.${media.ext}`;
     const { error: uploadError } = await supabase.storage
       .from("bukti")
-      .upload(fileName, photoBuffer, {
-        contentType: `image/${photoExt === "jpg" ? "jpeg" : photoExt}`,
+      .upload(fileName, media.buffer, {
+        contentType: media.contentType,
         upsert: false,
       });
 
@@ -291,10 +349,10 @@ export async function submitComplaint(formData: FormData): Promise<SubmitResult>
       await supabase.from("complaint_photos").insert({
         complaint_id: complaint.id,
         photo_path: fileName,
-        photo_type: "bukti_awal",
+        photo_type: media.photoType as "bukti_awal" | "bukti_selesai",
       });
     } else {
-      console.warn("[SIGAP] Gagal upload foto, laporan tetap tersimpan:", uploadError.message);
+      console.warn("[SIGAP] Gagal upload media, laporan tetap tersimpan:", uploadError.message);
     }
   }
 
