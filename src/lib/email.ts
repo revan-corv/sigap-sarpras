@@ -152,8 +152,8 @@ export async function sendEmailNotification(
 
   const notif = notification as NotificationRow;
 
-  // Idempotency: jangan kirim ulang jika sudah berhasil
-  if (notif.send_status === "sent") {
+  // Idempotency: jangan kirim ulang jika sudah berhasil ('terkirim' atau legacy 'sent')
+  if (notif.send_status === "terkirim" || notif.send_status === "sent") {
     return;
   }
 
@@ -174,7 +174,7 @@ export async function sendEmailNotification(
     );
     await supabase
       .from("notifications")
-      .update({ send_status: "failed" })
+      .update({ send_status: "gagal", error_message: "Tiket tidak ditemukan di database." })
       .eq("id", notif.id);
     return;
   }
@@ -188,8 +188,11 @@ export async function sendEmailNotification(
       : loc.name
     : "Tidak diketahui";
 
-  const siteUrl =
-    process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") || "https://sigap.example.com";
+  const rawSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "");
+  if (!rawSiteUrl) {
+    console.warn("[SIGAP Email] NEXT_PUBLIC_SITE_URL belum diatur; tautan email memakai URL fallback.");
+  }
+  const siteUrl = rawSiteUrl || "https://sigap.example.com";
 
   // ── Buat isi email sesuai event ──
   let subject: string;
@@ -250,10 +253,10 @@ export async function sendEmailNotification(
     });
   }
 
-  // ── Tandai sedang dikirim ──
+  // ── Status awal tetap 'pending' sesuai constraint DB ('pending','terkirim','gagal') ──
   await supabase
     .from("notifications")
-    .update({ send_status: "sending" })
+    .update({ send_status: "pending" })
     .eq("id", notif.id);
 
   // ── Kirim via Brevo ──
@@ -268,7 +271,12 @@ export async function sendEmailNotification(
   if (messageId) {
     await supabase
       .from("notifications")
-      .update({ send_status: "sent", message_id: messageId })
+      .update({
+        send_status: "terkirim",
+        message_id: messageId,
+        sent_at: new Date().toISOString(),
+        error_message: null,
+      })
       .eq("id", notif.id);
 
     console.info(
@@ -277,7 +285,10 @@ export async function sendEmailNotification(
   } else {
     await supabase
       .from("notifications")
-      .update({ send_status: "failed" })
+      .update({
+        send_status: "gagal",
+        error_message: "Gagal terkirim via Brevo API.",
+      })
       .eq("id", notif.id);
 
     console.error(

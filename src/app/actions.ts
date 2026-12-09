@@ -11,6 +11,7 @@
 import { createHash, randomBytes, randomUUID } from "crypto";
 import { createServiceClient } from "../lib/supabase";
 import { headers } from "next/headers";
+import { verifyRecaptcha } from "../lib/recaptcha";
 import {
   submitComplaintSchema,
   detectImageType,
@@ -18,6 +19,7 @@ import {
   detectMediaType,
   MEDIA_SIZE_LIMITS,
   MEDIA_SIZE_LABELS,
+  isValidTicketCodeFormat,
 } from "../lib/validation";
 import type {
   Database_Location,
@@ -48,7 +50,7 @@ async function getIpHash(): Promise<string | null> {
     const ip =
       hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ||
       hdrs.get("x-real-ip") ||
-      null;
+      (process.env.NODE_ENV === "development" ? "127.0.0.1" : null);
     if (!ip) return null;
     return createHash("sha256")
       .update(ip + salt)
@@ -154,7 +156,7 @@ export async function getFormOptions(): Promise<FormOptions> {
 // 2. Submit laporan baru
 // ─────────────────────────────────────────
 export type SubmitResult =
-  | { success: true; ticketCode: string }
+  | { success: true; ticketCode: string; mediaWarning?: string }
   | { success: false; error: string };
 
 export async function submitComplaint(formData: FormData): Promise<SubmitResult> {
@@ -163,6 +165,13 @@ export async function submitComplaint(formData: FormData): Promise<SubmitResult>
   if (honeypot.length > 0) {
     // Kembalikan pesan umum agar bot tidak tahu terdeteksi
     return { success: false, error: "Mohon lengkapi semua bidang yang wajib diisi." };
+  }
+
+  // ── Verifikasi Google reCAPTCHA ──
+  const recaptchaToken = String(formData.get("recaptchaToken") || formData.get("g-recaptcha-response") || "");
+  const recaptchaResult = await verifyRecaptcha(recaptchaToken);
+  if (!recaptchaResult.success) {
+    return { success: false, error: recaptchaResult.error };
   }
 
   // ── Validasi input dengan Zod ──
@@ -252,6 +261,14 @@ export async function submitComplaint(formData: FormData): Promise<SubmitResult>
   }> = [];
 
   for (const file of mediaFiles) {
+    // Tolak file yang melampaui batas maksimum (30 MB) sebelum membaca buffer ke memori
+    if (file.size > MEDIA_SIZE_LIMITS.video) {
+      return {
+        success: false,
+        error: `Ukuran file terlalu besar. Maksimal ${MEDIA_SIZE_LABELS.video} untuk video dan ${MEDIA_SIZE_LABELS.image} untuk gambar.`,
+      };
+    }
+
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
     const detected = detectMediaType(buffer);
@@ -311,24 +328,35 @@ export async function submitComplaint(formData: FormData): Promise<SubmitResult>
     }
   }
 
-  // ── Buat kode tiket dan simpan laporan ──
-  const ticketCode = await generateUniqueTicketCode(supabase);
+  // ── Buat kode tiket dan simpan laporan (retry bila terjadi bentrok unik 23505) ──
+  let ticketCode = await generateUniqueTicketCode(supabase);
+  let complaint: { id: number } | null = null;
+  let insertError: { message: string; code?: string } | null = null;
 
-  const { data: complaint, error: insertError } = await supabase
-    .from("complaints")
-    .insert({
-      ticket_code: ticketCode,
-      reporter_name: reporterName,
-      reporter_area: reporterArea,
-      reporter_contact: reporterContact,
-      reporter_email: reporterEmail,
-      location_id: locationId,
-      description,
-      status: "baru",
-      submitter_ip_hash: ipHash,
-    })
-    .select("id")
-    .single();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await supabase
+      .from("complaints")
+      .insert({
+        ticket_code: ticketCode,
+        reporter_name: reporterName,
+        reporter_area: reporterArea,
+        reporter_contact: reporterContact,
+        reporter_email: reporterEmail,
+        location_id: locationId,
+        description,
+        status: "baru",
+        submitter_ip_hash: ipHash,
+      })
+      .select("id")
+      .single();
+
+    complaint = res.data;
+    insertError = res.error;
+    if (!insertError || insertError.code !== "23505") {
+      break;
+    }
+    ticketCode = await generateUniqueTicketCode(supabase);
+  }
 
   if (insertError || !complaint) {
     console.error("[SIGAP] Error insert complaint:", insertError?.message);
@@ -336,6 +364,7 @@ export async function submitComplaint(formData: FormData): Promise<SubmitResult>
   }
 
   // ── Upload media (foto/video) ──
+  let failedMediaCount = 0;
   for (const media of validatedMedia) {
     const fileName = `${complaint.id}/${randomUUID()}.${media.ext}`;
     const { error: uploadError } = await supabase.storage
@@ -346,26 +375,42 @@ export async function submitComplaint(formData: FormData): Promise<SubmitResult>
       });
 
     if (!uploadError) {
-      await supabase.from("complaint_photos").insert({
+      const { error: photoDbErr } = await supabase.from("complaint_photos").insert({
         complaint_id: complaint.id,
         photo_path: fileName,
         photo_type: media.photoType as "bukti_awal" | "bukti_selesai",
       });
+      if (photoDbErr) {
+        failedMediaCount++;
+        console.warn("[SIGAP] Gagal menyimpan metadata media:", photoDbErr.message);
+      }
     } else {
+      failedMediaCount++;
       console.warn("[SIGAP] Gagal upload media, laporan tetap tersimpan:", uploadError.message);
     }
   }
 
   // ── Log status awal ──
-  await supabase.from("complaint_status_logs").insert({
+  const { error: logErr } = await supabase.from("complaint_status_logs").insert({
     complaint_id: complaint.id,
     status_before: null,
     status_after: "baru",
     note: "Laporan baru diterima sistem dan menunggu jadwal petugas sarpras.",
     changed_by: null,
   });
+  if (logErr) {
+    console.warn("[SIGAP] Gagal mencatat log status awal:", logErr.message);
+  }
 
-  return { success: true, ticketCode };
+  return {
+    success: true,
+    ticketCode,
+    ...(failedMediaCount > 0
+      ? {
+          mediaWarning: `Laporan tersimpan, tetapi ${failedMediaCount} file media gagal diunggah. Anda dapat menghubungi petugas dengan menyertakan kode tiket.`,
+        }
+      : {}),
+  };
 }
 
 // ─────────────────────────────────────────
@@ -389,14 +434,6 @@ export type PublicTicketView = {
   updatedAt: string;
   rejectionReason: string | null;
 };
-
-/** Validasi format kode tiket: PGD-YYYYMMDD-XXXXXX atau SGP-YYYYMM-XXXX */
-function isValidTicketCodeFormat(code: string): boolean {
-  return (
-    /^PGD-\d{8}-[0-9A-F]{6}$/i.test(code) ||
-    /^SGP-\d{6}-\d{4}$/.test(code)
-  );
-}
 
 export async function trackTicket(ticketCode: string): Promise<TrackResult> {
   const code = (ticketCode || "").trim().toUpperCase();
@@ -435,10 +472,8 @@ export async function trackTicket(ticketCode: string): Promise<TrackResult> {
           return { found: false }; // Sama dengan tidak ditemukan
         }
 
-        // Catat percobaan ini (fire-and-forget; jangan gagalkan request karena ini)
-        void Promise.resolve(
-          supabaseCheck.from("ticket_track_logs").insert({ ip_hash: ipHash })
-        ).catch(() => undefined);
+        // Catat percobaan ini (best-effort, tetap di-await agar tidak terputus di serverless)
+        await supabaseCheck.from("ticket_track_logs").insert({ ip_hash: ipHash });
       }
     }
   } catch {

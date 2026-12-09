@@ -5,7 +5,7 @@ const nextConfig: NextConfig = {
   experimental: {
     agentUpgrade: "security",
     serverActions: {
-      bodySizeLimit: "3mb",
+      bodySizeLimit: "155mb",
     },
   },
   async headers() {

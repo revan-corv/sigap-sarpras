@@ -236,3 +236,16 @@ export const categorySchema = z.object({
     .max(100, "Nama kategori maksimal 100 karakter"),
 });
 
+/** Validasi format kode tiket: PGD-YYYYMMDD-XXXXXX atau SGP-YYYYMM-XXXX */
+export function isValidTicketCodeFormat(code: string): boolean {
+  return (
+    /^PGD-\d{8}-[0-9A-F]{6}$/i.test(code) ||
+    /^SGP-\d{6}-\d{4}$/.test(code)
+  );
+}
+
+/** Escape karakter wildcard SQL ILIKE (%, _, \) agar pencarian literal aman. */
+export function escapeIlikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+

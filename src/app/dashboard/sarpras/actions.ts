@@ -3,7 +3,7 @@
 import { createServiceClient } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
-import { locationSchema, categorySchema } from "@/lib/validation";
+import { locationSchema, categorySchema, escapeIlikePattern } from "@/lib/validation";
 
 export type LocationItem = {
   id: number;
@@ -176,11 +176,11 @@ export async function createLocation(formData: FormData): Promise<ActionResult> 
   const { name, floor } = parsed.data;
   const supabase = createServiceClient();
 
-  // Cek keunikan nama lokasi
+  // Cek keunikan nama lokasi (escape wildcard ILIKE agar karakter % / _ diperlakukan literal)
   const { data: existing } = await supabase
     .from("locations")
     .select("id")
-    .ilike("name", name)
+    .ilike("name", escapeIlikePattern(name))
     .maybeSingle();
 
   if (existing) {
@@ -258,7 +258,7 @@ export async function updateLocation(formData: FormData): Promise<ActionResult> 
   const { data: duplicate } = await supabase
     .from("locations")
     .select("id")
-    .ilike("name", name)
+    .ilike("name", escapeIlikePattern(name))
     .neq("id", id)
     .maybeSingle();
 
@@ -284,11 +284,26 @@ export async function updateLocation(formData: FormData): Promise<ActionResult> 
   return { success: true, message: `Lokasi "${name}" berhasil diperbarui.` };
 }
 
-export async function toggleLocationStatus(id: number, currentStatus: boolean): Promise<ActionResult> {
+export async function toggleLocationStatus(id: number, _currentStatus?: boolean): Promise<ActionResult> {
+  void _currentStatus;
   const admin = await requireAdmin();
+  if (!Number.isInteger(id) || id <= 0) {
+    return { success: false, error: "ID lokasi tidak valid." };
+  }
+
   const supabase = createServiceClient();
 
-  const nextStatus = !currentStatus;
+  const { data: existingLoc, error: fetchErr } = await supabase
+    .from("locations")
+    .select("id, name, is_active")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (fetchErr || !existingLoc) {
+    return { success: false, error: "Lokasi tidak ditemukan." };
+  }
+
+  const nextStatus = !existingLoc.is_active;
   const { error } = await supabase
     .from("locations")
     .update({ is_active: nextStatus })
@@ -300,12 +315,12 @@ export async function toggleLocationStatus(id: number, currentStatus: boolean): 
   }
 
   const statusLabel = nextStatus ? "mengaktifkan" : "menonaktifkan";
-  await logAudit(admin.id, nextStatus ? "enable_location" : "disable_location", `Berhasil ${statusLabel} lokasi ID ${id}`);
+  await logAudit(admin.id, nextStatus ? "enable_location" : "disable_location", `Berhasil ${statusLabel} lokasi "${existingLoc.name}" (ID ${id})`);
 
   revalidatePath("/dashboard/sarpras");
   revalidatePath("/dashboard");
   revalidatePath("/");
-  return { success: true, message: `Lokasi berhasil di${nextStatus ? "aktifkan" : "nonaktifkan"}.` };
+  return { success: true, message: `Lokasi "${existingLoc.name}" berhasil di${nextStatus ? "aktifkan" : "nonaktifkan"}.` };
 }
 
 export async function deleteLocation(id: number): Promise<ActionResult> {
@@ -371,7 +386,7 @@ export async function createCategory(formData: FormData): Promise<ActionResult> 
   const { data: existing } = await supabase
     .from("categories")
     .select("id")
-    .ilike("name", name)
+    .ilike("name", escapeIlikePattern(name))
     .maybeSingle();
 
   if (existing) {
@@ -446,7 +461,7 @@ export async function updateCategory(formData: FormData): Promise<ActionResult> 
   const { data: duplicate } = await supabase
     .from("categories")
     .select("id")
-    .ilike("name", name)
+    .ilike("name", escapeIlikePattern(name))
     .neq("id", id)
     .maybeSingle();
 
@@ -472,11 +487,26 @@ export async function updateCategory(formData: FormData): Promise<ActionResult> 
   return { success: true, message: `Kategori "${name}" berhasil diperbarui.` };
 }
 
-export async function toggleCategoryStatus(id: number, currentStatus: boolean): Promise<ActionResult> {
+export async function toggleCategoryStatus(id: number, _currentStatus?: boolean): Promise<ActionResult> {
+  void _currentStatus;
   const admin = await requireAdmin();
+  if (!Number.isInteger(id) || id <= 0) {
+    return { success: false, error: "ID kategori tidak valid." };
+  }
+
   const supabase = createServiceClient();
 
-  const nextStatus = !currentStatus;
+  const { data: existingCat, error: fetchErr } = await supabase
+    .from("categories")
+    .select("id, name, is_active")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (fetchErr || !existingCat) {
+    return { success: false, error: "Kategori tidak ditemukan." };
+  }
+
+  const nextStatus = !existingCat.is_active;
   const { error } = await supabase
     .from("categories")
     .update({ is_active: nextStatus })
@@ -488,12 +518,12 @@ export async function toggleCategoryStatus(id: number, currentStatus: boolean): 
   }
 
   const statusLabel = nextStatus ? "mengaktifkan" : "menonaktifkan";
-  await logAudit(admin.id, nextStatus ? "enable_category" : "disable_category", `Berhasil ${statusLabel} kategori ID ${id}`);
+  await logAudit(admin.id, nextStatus ? "enable_category" : "disable_category", `Berhasil ${statusLabel} kategori "${existingCat.name}" (ID ${id})`);
 
   revalidatePath("/dashboard/sarpras");
   revalidatePath("/dashboard");
   revalidatePath("/");
-  return { success: true, message: `Kategori berhasil di${nextStatus ? "aktifkan" : "nonaktifkan"}.` };
+  return { success: true, message: `Kategori "${existingCat.name}" berhasil di${nextStatus ? "aktifkan" : "nonaktifkan"}.` };
 }
 
 export async function deleteCategory(id: number): Promise<ActionResult> {
@@ -581,21 +611,33 @@ export async function moveLocation(
 
   // Jika sort_order sama (misalnya semuanya default 0), normalisasi seluruh daftar
   if (currentItem.sort_order === targetItem.sort_order) {
-    for (let i = 0; i < items.length; i++) {
-      let orderVal = i + 1;
-      if (i === currentIndex) orderVal = targetIndex + 1;
-      else if (i === targetIndex) orderVal = currentIndex + 1;
-      await supabase.from("locations").update({ sort_order: orderVal }).eq("id", items[i].id);
+    const normResults = await Promise.all(
+      items.map((item, i) => {
+        let orderVal = i + 1;
+        if (i === currentIndex) orderVal = targetIndex + 1;
+        else if (i === targetIndex) orderVal = currentIndex + 1;
+        return supabase.from("locations").update({ sort_order: orderVal }).eq("id", item.id);
+      })
+    );
+    const normErr = normResults.find((r) => r.error)?.error;
+    if (normErr) {
+      console.error("[SIGAP] Gagal memperbarui urutan lokasi:", normErr.message);
+      return { success: false, error: "Gagal menyimpan urutan lokasi." };
     }
   } else {
     // Tukar sort_order antara currentItem dan targetItem
     const currentOrder = currentItem.sort_order;
     const targetOrder = targetItem.sort_order;
 
-    await Promise.all([
+    const swapResults = await Promise.all([
       supabase.from("locations").update({ sort_order: targetOrder }).eq("id", currentItem.id),
       supabase.from("locations").update({ sort_order: currentOrder }).eq("id", targetItem.id),
     ]);
+    const swapErr = swapResults.find((r) => r.error)?.error;
+    if (swapErr) {
+      console.error("[SIGAP] Gagal menukar urutan lokasi:", swapErr.message);
+      return { success: false, error: "Gagal menyimpan urutan lokasi." };
+    }
   }
 
   await logAudit(
@@ -651,21 +693,33 @@ export async function moveCategory(
 
   // Jika sort_order sama (misalnya semuanya default 0), normalisasi seluruh daftar
   if (currentItem.sort_order === targetItem.sort_order) {
-    for (let i = 0; i < items.length; i++) {
-      let orderVal = i + 1;
-      if (i === currentIndex) orderVal = targetIndex + 1;
-      else if (i === targetIndex) orderVal = currentIndex + 1;
-      await supabase.from("categories").update({ sort_order: orderVal }).eq("id", items[i].id);
+    const normResults = await Promise.all(
+      items.map((item, i) => {
+        let orderVal = i + 1;
+        if (i === currentIndex) orderVal = targetIndex + 1;
+        else if (i === targetIndex) orderVal = currentIndex + 1;
+        return supabase.from("categories").update({ sort_order: orderVal }).eq("id", item.id);
+      })
+    );
+    const normErr = normResults.find((r) => r.error)?.error;
+    if (normErr) {
+      console.error("[SIGAP] Gagal memperbarui urutan kategori:", normErr.message);
+      return { success: false, error: "Gagal menyimpan urutan kategori." };
     }
   } else {
     // Tukar sort_order antara currentItem dan targetItem
     const currentOrder = currentItem.sort_order;
     const targetOrder = targetItem.sort_order;
 
-    await Promise.all([
+    const swapResults = await Promise.all([
       supabase.from("categories").update({ sort_order: targetOrder }).eq("id", currentItem.id),
       supabase.from("categories").update({ sort_order: currentOrder }).eq("id", targetItem.id),
     ]);
+    const swapErr = swapResults.find((r) => r.error)?.error;
+    if (swapErr) {
+      console.error("[SIGAP] Gagal menukar urutan kategori:", swapErr.message);
+      return { success: false, error: "Gagal menyimpan urutan kategori." };
+    }
   }
 
   await logAudit(
@@ -678,4 +732,61 @@ export async function moveCategory(
   revalidatePath("/dashboard");
   revalidatePath("/");
   return { success: true, message: `Urutan kategori "${currentItem.name}" berhasil dipindahkan.` };
+}
+
+/** Helper bersama untuk menyimpan urutan baru dalam satu panggilan */
+async function reorderSarprasTable(
+  table: "locations" | "categories",
+  orderedIds: number[],
+  auditAction: string,
+  label: string
+): Promise<ActionResult> {
+  const admin = await requireAdmin();
+  if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
+    return { success: false, error: `Daftar urutan ${label} tidak valid.` };
+  }
+
+  const supabase = createServiceClient();
+  const { error: probeErr } = await supabase
+    .from(table)
+    .select("id, sort_order")
+    .limit(1);
+
+  if (probeErr && probeErr.code === "42703") {
+    return {
+      success: false,
+      error: "Fitur atur urutan memerlukan kolom sort_order. Jalankan migrasi 004_sarpras_sort_order.sql di Supabase.",
+    };
+  }
+
+  const updateResults = await Promise.all(
+    orderedIds.map((itemId, idx) =>
+      supabase.from(table).update({ sort_order: idx + 1 }).eq("id", itemId)
+    )
+  );
+
+  const updateErr = updateResults.find((r) => r.error)?.error;
+  if (updateErr) {
+    console.error(`[SIGAP] Gagal reorder ${label}:`, updateErr.message);
+    return { success: false, error: `Gagal menyimpan urutan ${label}.` };
+  }
+
+  await logAudit(
+    admin.id,
+    auditAction,
+    `Memperbarui urutan ${orderedIds.length} ${label} via drag-and-drop`
+  );
+
+  revalidatePath("/dashboard/sarpras");
+  revalidatePath("/dashboard");
+  revalidatePath("/");
+  return { success: true, message: `Urutan ${label} berhasil diperbarui.` };
+}
+
+export async function reorderLocations(orderedIds: number[]): Promise<ActionResult> {
+  return reorderSarprasTable("locations", orderedIds, "reorder_location", "lokasi");
+}
+
+export async function reorderCategories(orderedIds: number[]): Promise<ActionResult> {
+  return reorderSarprasTable("categories", orderedIds, "reorder_category", "kategori");
 }

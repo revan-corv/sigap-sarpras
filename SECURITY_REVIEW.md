@@ -21,7 +21,7 @@ Audit Paket 1A · 26 Oktober 2026 · Dibuat AI, perlu verifikasi manual pemilik
 | 12 | Pesan error login | Pesan bocorkan hitungan: `"Sisa percobaan: 2 kali"` — membantu brute force | **Sedang** | `src/lib/auth.ts:154` | Ganti ke `"Email atau kata sandi salah."` tanpa hitungan | ✅ 1B |
 | 13 | Error DB ke klien | `` `Gagal memperbarui status: ${updateErr.message}` `` — membocorkan detail error database | **Sedang** | `src/app/dashboard/actions.ts:396` | Catat di `console.error`; kembalikan pesan generik ke klien | ✅ 1B |
 | 14 | Nama file foto | Ekstensi dari nama file klien bisa berisi karakter berbahaya; nama tidak menggunakan UUID | **Sedang** | `src/app/actions.ts:153, 350-351` | Gunakan `${complaint_id}/${crypto.randomUUID()}.{ext_dari_magic}` | ✅ 1B |
-| 15 | CSP | Tidak ada Content-Security-Policy header | **Sedang** | `next.config.ts` | Implementasikan CSP dengan nonce Next.js; jika merusak app, catat sebagai risiko diterima | ⏳ Ditunda |
+| 15 | CSP | Tidak ada Content-Security-Policy header | **Sedang** | `src/proxy.ts`, `src/middleware.ts` | Implementasikan CSP dengan nonce dinamis per-request Next.js dan izin reCAPTCHA & Supabase | ✅ Selesai |
 | 16 | Zod rentan | `zod < 4.6.6` memiliki kerentanan **tinggi** (GHSA-mrhx-c7xc-m3w5): DoS via memory exhaustion | **Sedang** | `package.json:21` | `npm install zod@latest` | ✅ 1B |
 | 17 | Middleware | Tidak ada `middleware.ts` — perlindungan dashboard hanya dari Server Component | **Rendah** | `src/` (tidak ada file) | Tambahkan `src/middleware.ts` untuk proteksi berlapis pada `/dashboard/*` | ✅ 1B |
 | 18 | Font mismatch | `layout.tsx` memuat Geist; `globals.css` mereferensikan `--font-plus-jakarta` dan `--font-courier-prime` yang tidak didefinisikan | **Rendah** | `src/app/layout.tsx:5-13`, `src/app/globals.css:35-36` | Muat `Plus_Jakarta_Sans` dan `Courier_Prime` di layout, atau sesuaikan `globals.css` | ✅ 1B |
@@ -61,9 +61,9 @@ Audit Paket 1A · 26 Oktober 2026 · Dibuat AI, perlu verifikasi manual pemilik
 ### Risiko 1: Penyisipan konten judi online / defacement
 | | |
 |---|---|
-| **Kontrol yang ada** | React escape output otomatis; `X-Frame-Options: DENY`; RLS di semua tabel |
-| **Celah saat ini** | Tidak ada CSP (Temuan 15); validasi input lemah (Temuan 8) |
-| **Sisa risiko** | **Sedang** — Tanpa CSP, skrip pihak ketiga yang berhasil diinjeksikan ke halaman bisa dieksekusi |
+| **Kontrol yang ada** | React escape output otomatis; `X-Frame-Options: DENY`; RLS di semua tabel; Content-Security-Policy (CSP) ketat dengan cryptographic nonce per-request (`src/proxy.ts`); validasi input ketat dengan Zod |
+| **Celah saat ini** | Tidak ada |
+| **Sisa risiko** | **Sangat Rendah** — CSP dengan nonce dinamis mencegah eksekusi skrip inline ilegal atau injeksi pihak ketiga |
 
 ### Risiko 2: SQL Injection
 | | |

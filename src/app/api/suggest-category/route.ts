@@ -19,6 +19,15 @@ const rateLimitMap = new Map<string, number[]>();
 
 function isRateLimited(key: string): boolean {
   const now = Date.now();
+  // Bersihkan entri kedaluwarsa secara berkala agar Map tidak membesar tanpa batas
+  if (rateLimitMap.size > 200) {
+    for (const [k, ts] of rateLimitMap.entries()) {
+      const valid = ts.filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
+      if (valid.length === 0) rateLimitMap.delete(k);
+      else rateLimitMap.set(k, valid);
+    }
+  }
+
   const timestamps = rateLimitMap.get(key) || [];
   const recent = timestamps.filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
 

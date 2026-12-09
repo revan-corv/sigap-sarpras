@@ -29,6 +29,13 @@
   --st-tolak-bg: #F3DAD3;
   --st-tolak-fg: #8E3A2C;
   --ledger-line: #E1E8DF;
+
+  /* Alias kompatibilitas komponen */
+  --cream: var(--bg);
+  --cream-2: var(--sage-l);
+  --sand: var(--line);
+  --teal-l: var(--sage-l);
+  --apricot-l: var(--st-baru-bg);
 }
 
 @theme {
@@ -84,6 +91,15 @@
   animation: slide-in-right 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes fade-in {
+  from { opacity: 0; transform: scale(0.98); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+.animate-fade-in {
+  animation: fade-in 0.16s ease-out forwards;
+}
+
 /* ── Animasi drag-and-drop ── */
 .drag-row-over {
   background-color: var(--sage-l) !important;
@@ -96,45 +112,48 @@
   cursor: grabbing;
 }
 
-html {
-  overflow-x: clip;
-  -webkit-text-size-adjust: 100%;
-}
+@layer base {
+  html {
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+  }
 
-body {
-  background-color: var(--bg);
-  color: var(--ink);
-  font-family: var(--font-sans);
-  margin: 0;
-  padding: 0;
-  min-height: 100vh;
-  min-height: 100dvh;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  overflow-x: clip;
-}
+  body {
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    min-height: 100dvh;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+  }
 
-/* Aksesibilitas fokus tampak */
-:focus-visible {
-  outline: 2px solid var(--teal);
-  outline-offset: 3px;
-}
+  /* Aksesibilitas fokus tampak */
+  :focus-visible {
+    outline: 2px solid var(--teal);
+    outline-offset: 3px;
+  }
 
-/* Transisi hanya warna, maksimal 150 ms, hormati prefers-reduced-motion */
-*, *::before, *::after {
-  transition-property: color, background-color, border-color;
-  transition-duration: 150ms;
-  transition-timing-function: ease-in-out;
-}
-
-@media (prefers-reduced-motion: reduce) {
+  /* Transisi hanya warna, maksimal 150 ms, hormati prefers-reduced-motion */
   *, *::before, *::after {
-    transition: none !important;
-    animation: none !important;
+    transition-property: color, background-color, border-color;
+    transition-duration: 150ms;
+    transition-timing-function: ease-in-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      transition: none !important;
+      animation: none !important;
+    }
   }
 }
 
-/* Komponen Bersama Bagian 3 */
+/* Komponen Bersama Bagian 3 (dalam @layer components agar utility Tailwind tetap bisa override) */
+@layer components {
 
 /* Button Utama */
 .btn-teal {
@@ -306,6 +325,7 @@ body {
   background-color: var(--st-tolak-bg);
   color: var(--st-tolak-fg);
 }
+}
 
 /* ── TOOLBAR FILTER GRID & KONTROL SERAGAM 48PX ── */
 .filter-toolbar-grid {
@@ -329,7 +349,7 @@ body {
 
 @media (min-width: 1024px) {
   .filter-toolbar-grid {
-    grid-template-columns: minmax(0, 1fr) 190px 190px auto;
+    grid-template-columns: minmax(0, 1fr) 155px 155px 165px auto;
   }
 }
 
@@ -357,7 +377,8 @@ body {
 }
 
 .filter-col-status,
-.filter-col-location {
+.filter-col-location,
+.filter-col-category {
   grid-column: span 1;
 }
 

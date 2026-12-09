@@ -7,8 +7,15 @@
  * - Pembatasan hak akses (hanya admin)
  */
 
-import { describe, it, expect } from "vitest";
-import { locationSchema, categorySchema } from "../src/lib/validation";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { locationSchema, categorySchema, escapeIlikePattern } from "../src/lib/validation";
+import * as authModule from "../src/lib/auth";
+import * as supabaseModule from "../src/lib/supabase";
+import { toggleLocationStatus } from "../src/app/dashboard/sarpras/actions";
+
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+}));
 
 describe("locationSchema (Validasi Master Lokasi)", () => {
   it("menerima data lokasi yang valid dengan lantai", () => {
@@ -208,5 +215,57 @@ describe("Logika Pengaturan Urutan Tampilan (Reordering)", () => {
 
     const sorted = [...categories].sort((a, b) => a.sort_order - b.sort_order);
     expect(sorted.map((c) => c.name)).toEqual(["AC / Pendingin", "WiFi", "Lainnya"]);
+  });
+});
+
+describe("escapeIlikePattern & toggleLocationStatus (Implementasi Nyata)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("meng-escape karakter wildcard SQL ILIKE (%, _, \\)", () => {
+    expect(escapeIlikePattern("Lantai_1%\\Test")).toBe("Lantai\\_1\\%\\\\Test");
+    expect(escapeIlikePattern("Ruang Baca")).toBe("Ruang Baca");
+  });
+
+  it("toggleLocationStatus membalik status berdasarkan nilai DB, bukan argumen klien", async () => {
+    vi.spyOn(authModule, "requireAdmin").mockResolvedValue({
+      id: "admin-1",
+      email: "admin@perpus.go.id",
+      fullName: "Admin",
+      role: "admin",
+    });
+
+    let updatedIsActive: boolean | undefined;
+    vi.spyOn(supabaseModule, "createServiceClient").mockReturnValue({
+      from: (table: string) => {
+        if (table === "locations") {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: { id: 10, name: "Ruang Baca", is_active: true },
+                  error: null,
+                }),
+              }),
+            }),
+            update: (payload: { is_active: boolean }) => {
+              updatedIsActive = payload.is_active;
+              return {
+                eq: async () => ({ error: null }),
+              };
+            },
+          };
+        }
+        return {
+          insert: async () => ({ error: null }),
+        };
+      },
+    } as unknown as ReturnType<typeof supabaseModule.createServiceClient>);
+
+    // Klien mengirim currentStatus basi (false), tapi DB bernilai true -> harus diubah ke false
+    const res = await toggleLocationStatus(10, false);
+    expect(res.success).toBe(true);
+    expect(updatedIsActive).toBe(false);
   });
 });

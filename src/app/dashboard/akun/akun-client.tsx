@@ -621,7 +621,7 @@ export default function AkunClient({ initialData }: AkunClientProps) {
                   value={newFullName}
                   onChange={(e) => setNewFullName(e.target.value)}
                   placeholder="Misal: Ahmad Fauzi"
-                  className="input-v3 w-full"
+                  className="field-input w-full"
                 />
               </div>
 
@@ -635,7 +635,7 @@ export default function AkunClient({ initialData }: AkunClientProps) {
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
                   placeholder="nama@instansi.go.id"
-                  className="input-v3 w-full"
+                  className="field-input w-full"
                 />
                 <p className="text-[11px] text-[var(--ink-2)] mt-1">
                   Gunakan email resmi kedinasan perpustakaan.
@@ -649,7 +649,7 @@ export default function AkunClient({ initialData }: AkunClientProps) {
                 <select
                   value={newRole}
                   onChange={(e) => setNewRole(e.target.value as "admin" | "petugas")}
-                  className="input-v3 w-full bg-white cursor-pointer"
+                  className="field-input w-full bg-white cursor-pointer"
                 >
                   <option value="petugas">Petugas biasa (mengelola tiket dan status)</option>
                   <option value="admin">Administrator (kelola tiket + kelola akun petugas)</option>
@@ -667,7 +667,7 @@ export default function AkunClient({ initialData }: AkunClientProps) {
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Minimal 10 karakter (huruf dan angka)"
-                  className="input-v3 w-full"
+                  className="field-input w-full"
                 />
                 <p className="text-[11px] text-[var(--ink-2)] mt-1">
                   Minimal 10 karakter dan wajib mengandung huruf serta angka.
@@ -715,7 +715,7 @@ export default function AkunClient({ initialData }: AkunClientProps) {
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                   placeholder="Masukkan kata sandi lama Anda"
-                  className="input-v3 w-full"
+                  className="field-input w-full"
                 />
               </div>
 
@@ -730,7 +730,7 @@ export default function AkunClient({ initialData }: AkunClientProps) {
                   value={newOwnPassword}
                   onChange={(e) => setNewOwnPassword(e.target.value)}
                   placeholder="Minimal 10 karakter (kombinasi huruf & angka)"
-                  className="input-v3 w-full"
+                  className="field-input w-full"
                 />
               </div>
 
@@ -745,7 +745,7 @@ export default function AkunClient({ initialData }: AkunClientProps) {
                   value={confirmOwnPassword}
                   onChange={(e) => setConfirmOwnPassword(e.target.value)}
                   placeholder="Ulangi kata sandi baru"
-                  className="input-v3 w-full"
+                  className="field-input w-full"
                 />
               </div>
 
@@ -854,7 +854,7 @@ export default function AkunClient({ initialData }: AkunClientProps) {
                   value={resetPasswordInput}
                   onChange={(e) => setResetPasswordInput(e.target.value)}
                   placeholder="Minimal 10 karakter (huruf & angka)"
-                  className="input-v3 w-full"
+                  className="field-input w-full"
                   autoFocus
                 />
                 <p className="text-[11px] text-[var(--ink-2)] mt-1">

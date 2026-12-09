@@ -68,6 +68,7 @@ export async function getStaffSession(): Promise<StaffUser | null> {
     let profile = initialProfile;
 
     // Fallback jika kolom 'role' belum dibuat di database (migrasi 002 belum dijalankan)
+    // Fail-closed: gunakan peran paling rendah ('petugas'), jangan pernah naikkan ke 'admin'
     if (profileErr && (profileErr.code === "42703" || profileErr.message?.includes("role"))) {
       const fallback = await service
         .from("staff_profiles")
@@ -75,7 +76,7 @@ export async function getStaffSession(): Promise<StaffUser | null> {
         .eq("id", user.id)
         .eq("is_active", true)
         .maybeSingle();
-      profile = fallback.data ? { ...fallback.data, role: "admin" } : null;
+      profile = fallback.data ? { ...fallback.data, role: "petugas" } : null;
     }
 
     if (!profile) {
@@ -86,9 +87,17 @@ export async function getStaffSession(): Promise<StaffUser | null> {
       id: profile.id,
       email: profile.email,
       fullName: profile.full_name,
-      role: (profile.role as "admin" | "petugas") || "admin",
+      role: profile.role === "admin" ? "admin" : "petugas",
     };
   } catch (err) {
+    if (
+      err &&
+      typeof err === "object" &&
+      "digest" in err &&
+      (err as { digest?: string }).digest === "DYNAMIC_SERVER_USAGE"
+    ) {
+      throw err;
+    }
     console.error("Error getStaffSession:", err);
     return null;
   }
@@ -135,32 +144,25 @@ export async function loginStaff(formData: FormData): Promise<LoginResult> {
 
   const service = createServiceClient();
 
-  // 1. Cek profil staff & status lockout
+  // 1. Cek profil staff & status lockout aktif (jangan bocorkan is_active sebelum password valid)
   const { data: profile } = await service
     .from("staff_profiles")
     .select("id, email, full_name, is_active, failed_login_count, locked_until")
     .eq("email", email)
     .maybeSingle();
 
-  if (profile) {
-    if (!profile.is_active) {
-      return { success: false, error: "Akun petugas Anda dinonaktifkan. Hubungi administrator." };
-    }
+  const lockTime = profile?.locked_until ? new Date(profile.locked_until).getTime() : 0;
+  const isCurrentlyLocked = Boolean(profile?.locked_until && lockTime > Date.now());
 
-    if (profile.locked_until) {
-      const lockTime = new Date(profile.locked_until).getTime();
-      const now = Date.now();
-      if (lockTime > now) {
-        const remainingMinutes = Math.max(1, Math.ceil((lockTime - now) / 60000));
-        return {
-          success: false,
-          error: `Akun terkunci sementara karena beberapa kali gagal login. Silakan coba ${remainingMinutes} menit lagi.`,
-        };
-      }
-    }
+  if (isCurrentlyLocked) {
+    const remainingMinutes = Math.max(1, Math.ceil((lockTime - Date.now()) / 60000));
+    return {
+      success: false,
+      error: `Akun terkunci sementara karena beberapa kali gagal login. Silakan coba ${remainingMinutes} menit lagi.`,
+    };
   }
 
-  // 2. Coba autentikasi Supabase Auth
+  // 2. Coba autentikasi Supabase Auth terlebih dahulu
   const authClient = await createServerAuthClient();
   const { data: authData, error: authError } = await authClient.auth.signInWithPassword({
     email,
@@ -168,9 +170,12 @@ export async function loginStaff(formData: FormData): Promise<LoginResult> {
   });
 
   if (authError || !authData.user) {
-    // Tangani counter kegagalan jika profil ada
+    // Tangani counter kegagalan jika profil ada; reset hitungan dasar jika lockout lama sudah kedaluwarsa
     if (profile) {
-      const nextFailCount = (profile.failed_login_count || 0) + 1;
+      const lockExpired = Boolean(profile.locked_until && lockTime <= Date.now());
+      const baseCount = lockExpired ? 0 : (profile.failed_login_count || 0);
+      const nextFailCount = baseCount + 1;
+
       if (nextFailCount >= 5) {
         const lockUntil = new Date(Date.now() + 15 * 60 * 1000).toISOString();
         await service
@@ -182,29 +187,34 @@ export async function loginStaff(formData: FormData): Promise<LoginResult> {
           success: false,
           error: "Terlalu banyak percobaan gagal. Akun dikunci selama 15 menit demi keamanan.",
         };
-      } else {
-        await service
-          .from("staff_profiles")
-          .update({ failed_login_count: nextFailCount })
-          .eq("id", profile.id);
-
-        return {
-          success: false,
-          error: `Email atau kata sandi salah.`,
-        };
       }
+
+      await service
+        .from("staff_profiles")
+        .update({ failed_login_count: nextFailCount, locked_until: null })
+        .eq("id", profile.id);
     }
 
-    return { success: false, error: "Email atau kata sandi tidak cocok." };
+    // Kembalikan pesan identik baik profil ada maupun tidak agar tidak membantu enumerasi email
+    return { success: false, error: "Email atau kata sandi salah." };
   }
 
-  // 3. Login sukses: Reset failed_login_count & locked_until
-  if (profile) {
-    await service
-      .from("staff_profiles")
-      .update({ failed_login_count: 0, locked_until: null })
-      .eq("id", profile.id);
+  // 3. Password valid: pastikan profil ada dan aktif sebelum izinkan masuk dashboard
+  if (!profile) {
+    await authClient.auth.signOut().catch(() => undefined);
+    return { success: false, error: "Akun belum terdaftar sebagai petugas aktif. Hubungi administrator." };
   }
+
+  if (!profile.is_active) {
+    await authClient.auth.signOut().catch(() => undefined);
+    return { success: false, error: "Akun petugas Anda dinonaktifkan. Hubungi administrator." };
+  }
+
+  // 4. Login sukses: Reset failed_login_count & locked_until
+  await service
+    .from("staff_profiles")
+    .update({ failed_login_count: 0, locked_until: null })
+    .eq("id", profile.id);
 
   return { success: true, redirect: "/dashboard" };
 }

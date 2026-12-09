@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { Plus_Jakarta_Sans, Courier_Prime } from "next/font/google";
 import "./globals.css";
 
@@ -33,11 +34,15 @@ export const metadata: Metadata = {
   ],
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Baca header x-nonce agar halaman dirender dinamis dan Next.js menyisipkan
+  // CSP nonce per-request pada skrip framework/inline.
+  void (await headers()).get("x-nonce");
+
   return (
     <html
       lang="id"

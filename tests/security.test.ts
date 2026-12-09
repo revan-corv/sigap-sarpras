@@ -14,6 +14,7 @@ import {
   submitComplaintSchema,
   detectImageType,
   isValidStatusTransition,
+  isValidTicketCodeFormat,
   VALID_STATUS_TRANSITIONS,
   type AllowedImageType,
 } from "../src/lib/validation";
@@ -58,15 +59,7 @@ function makeTooShort(): Buffer {
   return Buffer.from([0xff, 0xd8]); // < 12 byte
 }
 
-// ─────────────────────────────────────────
-// Format kode tiket (helper lokal, sama dengan actions.ts)
-// ─────────────────────────────────────────
-function isValidTicketCodeFormat(code: string): boolean {
-  return (
-    /^PGD-\d{8}-[0-9A-F]{6}$/i.test(code) ||
-    /^SGP-\d{6}-\d{4}$/.test(code)
-  );
-}
+// Format kode tiket diimpor langsung dari src/lib/validation.ts
 
 // ─────────────────────────────────────────
 // 1. Validasi skema Zod

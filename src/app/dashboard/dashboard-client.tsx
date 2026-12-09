@@ -14,6 +14,7 @@ import {
 } from "./actions";
 import { LibraryLogo } from "@/components/library-assets";
 import { SuggestedCategory } from "@/components/SuggestedCategory";
+import { VALID_STATUS_TRANSITIONS } from "@/lib/validation";
 
 interface DashboardClientProps {
   staff: StaffUser;
@@ -25,6 +26,23 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [locationFilter, setLocationFilter] = useState<string>("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const ITEMS_PER_PAGE = 10;
+
+  // Agregasi jumlah pengaduan per kategori untuk panel ringkasan
+  const categoryStats = useMemo(() => {
+    const counts: Record<number, number> = {};
+    let uncategorized = 0;
+    for (const c of data.complaints) {
+      if (c.category_id) {
+        counts[c.category_id] = (counts[c.category_id] || 0) + 1;
+      } else {
+        uncategorized++;
+      }
+    }
+    return { counts, uncategorized };
+  }, [data.complaints]);
 
   // State modal detail
   const [selectedComplaintId, setSelectedComplaintId] = useState<number | null>(null);
@@ -51,6 +69,7 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
 
   // Preview foto zoom
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const latestDetailReqRef = useRef(0);
 
   const [isUpdating, startUpdating] = useTransition();
   const [isRefreshing, startRefreshing] = useTransition();
@@ -76,19 +95,35 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
         item.ticket_code.toLowerCase().includes(q) ||
         item.reporter_name.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q) ||
-        item.location_name.toLowerCase().includes(q);
+        item.location_name.toLowerCase().includes(q) ||
+        (item.category_name && item.category_name.toLowerCase().includes(q));
 
       const matchStatus = statusFilter === "all" || item.status === statusFilter;
       const matchLocation =
         locationFilter === "all" || String(item.location_id) === locationFilter;
+      const matchCategory =
+        categoryFilter === "all" ||
+        (categoryFilter === "none"
+          ? item.category_id === null
+          : String(item.category_id) === categoryFilter);
 
-      return matchSearch && matchStatus && matchLocation;
+      return matchSearch && matchStatus && matchLocation && matchCategory;
     });
-  }, [data.complaints, searchTerm, statusFilter, locationFilter]);
+  }, [data.complaints, searchTerm, statusFilter, locationFilter, categoryFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredComplaints.length / ITEMS_PER_PAGE));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+
+  const paginatedComplaints = useMemo(() => {
+    const start = (safeCurrentPage - 1) * ITEMS_PER_PAGE;
+    return filteredComplaints.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredComplaints, safeCurrentPage]);
 
   // Buka detail tiket
   const handleOpenDetail = async (complaint: DashboardComplaintItem) => {
+    const reqId = ++latestDetailReqRef.current;
     setSelectedComplaintId(complaint.id);
+    setDetailData(null);
     setLoadingDetail(true);
     setFormError(null);
     setFormSuccess(null);
@@ -101,6 +136,7 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
 
     try {
       const detail = await getComplaintDetail(complaint.id);
+      if (latestDetailReqRef.current !== reqId) return;
       setDetailData(detail);
       if (detail?.category_id) {
         setSelectedCategoryId(detail.category_id);
@@ -112,11 +148,14 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
     } catch (err) {
       console.error("Error loading detail:", err);
     } finally {
-      setLoadingDetail(false);
+      if (latestDetailReqRef.current === reqId) {
+        setLoadingDetail(false);
+      }
     }
   };
 
   const handleCloseDetail = () => {
+    latestDetailReqRef.current++;
     setSelectedComplaintId(null);
     setDetailData(null);
     setFormError(null);
@@ -201,29 +240,43 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
             </div>
           </div>
 
-          <div className="flex items-center gap-3 sm:gap-5">
+          <div className="flex items-center gap-1.5 sm:gap-4 shrink-0">
             {/* Tautan kelola sarpras (khusus admin) */}
             {staff.role === "admin" && (
               <Link
                 href="/dashboard/sarpras"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
+                title="Kelola sarpras"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2 sm:px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
               >
-                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
                 </svg>
-                <span>Kelola sarpras</span>
+                <span className="hidden sm:inline">Kelola sarpras</span>
               </Link>
             )}
+
+            {/* Tautan laporan rekapitulasi untuk pimpinan */}
+            <Link
+              href="/dashboard/rekapitulasi"
+              title="Rekapitulasi"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2 sm:px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
+            >
+              <svg className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              <span className="hidden sm:inline">Rekapitulasi</span>
+            </Link>
 
             {/* Tautan kelola akun petugas */}
             <Link
               href="/dashboard/akun"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
+              title="Kelola akun"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2 sm:px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
             >
-              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
               </svg>
-              <span>Kelola akun</span>
+              <span className="hidden sm:inline">Kelola akun</span>
             </Link>
 
             {/* Tautan navigasi ke beranda publik */}
@@ -287,7 +340,10 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
             {/* Total */}
             <div
-              onClick={() => setStatusFilter("all")}
+              onClick={() => {
+                setStatusFilter("all");
+                setCurrentPage(1);
+              }}
               className={`p-3 rounded-[10px] cursor-pointer transition-colors ${
                 statusFilter === "all" ? "bg-[var(--sage-l)]" : "hover:bg-[var(--bg)]"
               }`}
@@ -303,7 +359,10 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
 
             {/* Baru */}
             <div
-              onClick={() => setStatusFilter("baru")}
+              onClick={() => {
+                setStatusFilter("baru");
+                setCurrentPage(1);
+              }}
               className={`p-3 rounded-[10px] cursor-pointer transition-colors ${
                 statusFilter === "baru" ? "bg-[var(--sage-l)]" : "hover:bg-[var(--bg)]"
               }`}
@@ -319,7 +378,10 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
 
             {/* Diproses */}
             <div
-              onClick={() => setStatusFilter("diproses")}
+              onClick={() => {
+                setStatusFilter("diproses");
+                setCurrentPage(1);
+              }}
               className={`p-3 rounded-[10px] cursor-pointer transition-colors ${
                 statusFilter === "diproses" ? "bg-[var(--sage-l)]" : "hover:bg-[var(--bg)]"
               }`}
@@ -335,7 +397,10 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
 
             {/* Selesai */}
             <div
-              onClick={() => setStatusFilter("selesai")}
+              onClick={() => {
+                setStatusFilter("selesai");
+                setCurrentPage(1);
+              }}
               className={`p-3 rounded-[10px] cursor-pointer transition-colors ${
                 statusFilter === "selesai" ? "bg-[var(--sage-l)]" : "hover:bg-[var(--bg)]"
               }`}
@@ -351,7 +416,10 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
 
             {/* Ditolak */}
             <div
-              onClick={() => setStatusFilter("ditolak")}
+              onClick={() => {
+                setStatusFilter("ditolak");
+                setCurrentPage(1);
+              }}
               className={`p-3 rounded-[10px] cursor-pointer transition-colors ${
                 statusFilter === "ditolak" ? "bg-[var(--sage-l)]" : "hover:bg-[var(--bg)]"
               }`}
@@ -411,6 +479,98 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
           </div>
         </div>
 
+        {/* ── PANEL RINGKASAN PER KATEGORI ── */}
+        <div className="card-v3 p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xs sm:text-sm font-bold text-[var(--ink)] flex items-center gap-2">
+              <svg className="w-4 h-4 text-[var(--teal)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+              </svg>
+              <span>Ringkasan per kategori</span>
+            </h2>
+            <span className="text-[11px] text-[var(--ink-2)]">Klik kategori untuk memfilter cepat</span>
+          </div>
+
+          <div className="flex flex-wrap gap-2 pt-1">
+            {/* Chip Semua */}
+            <button
+              type="button"
+              onClick={() => {
+                setCategoryFilter("all");
+                setCurrentPage(1);
+              }}
+              className={`px-3 py-1.5 rounded-[8px] text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+                categoryFilter === "all"
+                  ? "bg-[var(--teal)] text-white shadow-xs"
+                  : "bg-[var(--card)] hover:bg-[var(--sage-l)] text-[var(--ink)] border border-[var(--line)]"
+              }`}
+            >
+              <span>Semua</span>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                categoryFilter === "all" ? "bg-white/20 text-white" : "bg-[var(--line)] text-[var(--ink-2)]"
+              }`}>
+                {data.complaints.length}
+              </span>
+            </button>
+
+            {/* Chip Kategori Aktif & Nonaktif yang masih memiliki tiket */}
+            {data.categories
+              .filter((cat) => cat.is_active !== false || (categoryStats.counts[cat.id] || 0) > 0)
+              .map((cat) => {
+                const count = categoryStats.counts[cat.id] || 0;
+                const isActive = categoryFilter === String(cat.id);
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      setCategoryFilter(isActive ? "all" : String(cat.id));
+                      setCurrentPage(1);
+                    }}
+                    className={`px-3 py-1.5 rounded-[8px] text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+                      isActive
+                        ? "bg-[var(--teal)] text-white shadow-xs"
+                        : "bg-[var(--card)] hover:bg-[var(--sage-l)] text-[var(--ink)] border border-[var(--line)]"
+                    }`}
+                  >
+                    <span>
+                      {cat.name}
+                      {cat.is_active === false ? " (nonaktif)" : ""}
+                    </span>
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                      isActive ? "bg-white/20 text-white" : "bg-[var(--line)] text-[var(--ink-2)]"
+                    }`}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+
+            {/* Chip Belum Dikategorikan */}
+            {categoryStats.uncategorized > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCategoryFilter(categoryFilter === "none" ? "all" : "none");
+                  setCurrentPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-[8px] text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  categoryFilter === "none"
+                    ? "bg-[var(--apricot-d)] text-white shadow-xs"
+                    : "bg-[var(--st-baru-bg)]/50 hover:bg-[var(--st-baru-bg)] text-[var(--apricot-d)] border border-[var(--apricot)]"
+                }`}
+              >
+                <span>Belum dikategorikan</span>
+                <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                  categoryFilter === "none" ? "bg-white/25 text-white" : "bg-[var(--apricot)] text-white"
+                }`}>
+                  {categoryStats.uncategorized}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+
         {/* ── TOOLBAR FILTER ── */}
         <div className="card-v3 p-4 sm:p-5">
           <div className="filter-toolbar-grid">
@@ -419,7 +579,10 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
               <input
                 type="text"
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
+                  setCurrentPage(1);
+                }}
                 placeholder="Cari kode tiket, nama pelapor, atau fasilitas..."
                 className="filter-control min-w-0"
               />
@@ -429,7 +592,10 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
             <div className="filter-col-status">
               <select
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="filter-control cursor-pointer"
               >
                 <option value="all">Semua status</option>
@@ -444,25 +610,54 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
             <div className="filter-col-location">
               <select
                 value={locationFilter}
-                onChange={(e) => setLocationFilter(e.target.value)}
+                onChange={(e) => {
+                  setLocationFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="filter-control cursor-pointer"
               >
                 <option value="all">Semua lokasi</option>
                 {data.locations.map((loc) => (
                   <option key={loc.id} value={String(loc.id)}>
                     {loc.name}
+                    {loc.is_active === false ? " (nonaktif)" : ""}
                   </option>
                 ))}
               </select>
             </div>
 
-            {/* 4. Tombol Refresh & Reset Filter */}
+            {/* 4. Select Kategori */}
+            <div className="filter-col-category">
+              <select
+                value={categoryFilter}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="filter-control cursor-pointer"
+              >
+                <option value="all">Semua kategori</option>
+                {data.categories
+                  .filter((cat) => cat.is_active !== false || (categoryStats.counts[cat.id] || 0) > 0)
+                  .map((cat) => (
+                    <option key={cat.id} value={String(cat.id)}>
+                      {cat.name}
+                      {cat.is_active === false ? " (nonaktif)" : ""} ({categoryStats.counts[cat.id] || 0})
+                    </option>
+                  ))}
+                <option value="none">
+                  Belum dikategorikan ({categoryStats.uncategorized})
+                </option>
+              </select>
+            </div>
+
+            {/* 5. Tombol Refresh & Reset Filter */}
             <div className="filter-col-action flex flex-col md:flex-row items-stretch md:items-center gap-2">
               <button
                 type="button"
                 onClick={handleRefresh}
                 disabled={isRefreshing}
-                className="filter-btn-refresh"
+                className="filter-btn-refresh cursor-pointer"
                 title="Perbarui data"
               >
                 <svg
@@ -482,14 +677,16 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
               </button>
 
               {/* Reset Filter Link */}
-              {(statusFilter !== "all" || locationFilter !== "all" || searchTerm) && (
+              {(statusFilter !== "all" || locationFilter !== "all" || categoryFilter !== "all" || searchTerm) && (
                 <div className="flex justify-end md:justify-start">
                   <button
                     type="button"
                     onClick={() => {
                       setStatusFilter("all");
                       setLocationFilter("all");
+                      setCategoryFilter("all");
                       setSearchTerm("");
+                      setCurrentPage(1);
                     }}
                     className="text-xs font-bold text-[var(--teal)] hover:underline cursor-pointer whitespace-nowrap px-1 py-1"
                   >
@@ -524,13 +721,14 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E1E8DF]">
-                    {filteredComplaints.map((item) => {
+                    {paginatedComplaints.map((item) => {
                       const dateFormatted = new Date(item.created_at).toLocaleDateString("id-ID", {
                         day: "numeric",
                         month: "short",
                         year: "numeric",
                         hour: "2-digit",
                         minute: "2-digit",
+                        timeZone: "Asia/Jakarta",
                       });
 
                       const isPendingAction = item.status === "baru" || item.status === "diproses";
@@ -631,11 +829,12 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
 
             {/* Mobile Cards View (< md) */}
             <div className="md:hidden space-y-3">
-              {filteredComplaints.map((item) => {
+              {paginatedComplaints.map((item) => {
                 const dateFormatted = new Date(item.created_at).toLocaleDateString("id-ID", {
                   day: "numeric",
                   month: "short",
                   year: "numeric",
+                  timeZone: "Asia/Jakarta",
                 });
                 const isPendingAction = item.status === "baru" || item.status === "diproses";
 
@@ -704,6 +903,79 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                 );
               })}
             </div>
+
+            {/* ── KONTROL PAGINASI ── */}
+            {totalPages > 1 && (
+              <div className="card-v3 px-4 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs bg-white">
+                <div className="text-[var(--ink-2)]">
+                  Menampilkan{" "}
+                  <span className="font-bold text-[var(--ink)]">
+                    {(safeCurrentPage - 1) * ITEMS_PER_PAGE + 1}
+                  </span>
+                  {" - "}
+                  <span className="font-bold text-[var(--ink)]">
+                    {Math.min(safeCurrentPage * ITEMS_PER_PAGE, filteredComplaints.length)}
+                  </span>
+                  {" dari "}
+                  <span className="font-bold text-[var(--ink)]">
+                    {filteredComplaints.length}
+                  </span>{" "}
+                  laporan
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safeCurrentPage <= 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    className="px-3 py-1.5 rounded-[8px] border border-[var(--line)] font-semibold text-[var(--ink)] hover:bg-[var(--sage-l)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    Sebelumnya
+                  </button>
+
+                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => {
+                    if (
+                      totalPages > 7 &&
+                      pageNum !== 1 &&
+                      pageNum !== totalPages &&
+                      Math.abs(pageNum - safeCurrentPage) > 1
+                    ) {
+                      if (pageNum === 2 || pageNum === totalPages - 1) {
+                        return (
+                          <span key={pageNum} className="px-1 text-[var(--ink-2)]">
+                            ...
+                          </span>
+                        );
+                      }
+                      return null;
+                    }
+                    return (
+                      <button
+                        key={pageNum}
+                        type="button"
+                        onClick={() => setCurrentPage(pageNum)}
+                        className={`w-8 h-8 rounded-[8px] font-bold text-xs transition-colors cursor-pointer ${
+                          pageNum === safeCurrentPage
+                            ? "bg-[var(--teal)] text-white"
+                            : "border border-[var(--line)] text-[var(--ink)] hover:bg-[var(--sage-l)]"
+                        }`}
+                      >
+                        {pageNum}
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    disabled={safeCurrentPage >= totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    className="px-3 py-1.5 rounded-[8px] border border-[var(--line)] font-semibold text-[var(--ink)] hover:bg-[var(--sage-l)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    Selanjutnya
+                  </button>
+                </div>
+              </div>
+            )}
           </>
         )}
       </main>
@@ -750,6 +1022,7 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                         year: "numeric",
                         hour: "2-digit",
                         minute: "2-digit",
+                        timeZone: "Asia/Jakarta",
                       })} WIB`
                     : "Mengambil data..."}
                 </p>
@@ -893,6 +1166,7 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                               year: "numeric",
                               hour: "2-digit",
                               minute: "2-digit",
+                              timeZone: "Asia/Jakarta",
                             });
 
                             return (
@@ -949,7 +1223,7 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                       {detailData && (
                         <SuggestedCategory
                           description={detailData.description}
-                          categories={data.categories}
+                          categories={data.categories.filter((cat) => cat.is_active !== false)}
                           selectedCategoryId={selectedCategoryId}
                           onSelectCategory={(catId) => setSelectedCategoryId(catId)}
                         />
@@ -966,11 +1240,14 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                           className="field-input py-2 text-xs"
                         >
                           <option value="">-- Tetapkan Kategori --</option>
-                          {data.categories.map((cat) => (
-                            <option key={cat.id} value={cat.id}>
-                              {cat.name}
-                            </option>
-                          ))}
+                          {data.categories
+                            .filter((cat) => cat.is_active !== false || cat.id === selectedCategoryId)
+                            .map((cat) => (
+                              <option key={cat.id} value={cat.id}>
+                                {cat.name}
+                                {cat.is_active === false ? " (nonaktif)" : ""}
+                              </option>
+                            ))}
                         </select>
                       </div>
 
@@ -984,10 +1261,24 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                           onChange={(e) => setNewStatus(e.target.value as "baru" | "diproses" | "selesai" | "ditolak")}
                           className="field-input py-2 text-xs"
                         >
-                          <option value="baru">Baru (Laporan masuk)</option>
-                          <option value="diproses">Diproses (Sedang dikerjakan)</option>
-                          <option value="selesai">Selesai (Perbaikan tuntas)</option>
-                          <option value="ditolak">Ditolak (Tidak memenuhi syarat)</option>
+                          {(["baru", "diproses", "selesai", "ditolak"] as const).map((st) => {
+                            const isAllowed =
+                              st === detailData.status ||
+                              (VALID_STATUS_TRANSITIONS[detailData.status]?.includes(st) ?? false);
+                            const label =
+                              st === "baru"
+                                ? "Baru (Laporan masuk)"
+                                : st === "diproses"
+                                ? "Diproses (Sedang dikerjakan)"
+                                : st === "selesai"
+                                ? "Selesai (Perbaikan tuntas)"
+                                : "Ditolak (Tidak memenuhi syarat)";
+                            return (
+                              <option key={st} value={st} disabled={!isAllowed}>
+                                {label}
+                              </option>
+                            );
+                          })}
                         </select>
                       </div>
 
@@ -1031,7 +1322,7 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                           <input
                             ref={finishPhotoInputRef}
                             type="file"
-                            accept="image/*"
+                            accept="image/jpeg,image/png,image/webp"
                             onChange={(e) => setFinishPhoto(e.target.files?.[0] || null)}
                             className="field-input text-xs"
                           />
@@ -1082,54 +1373,65 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                       </div>
 
                       {/* Tombol Simpan / Tandai Selesai & Tombol Tolak Laporan */}
-                      <div className="pt-2 space-y-2">
-                        {newStatus === "selesai" ? (
-                          <button
-                            type="button"
-                            onClick={() => handleSubmitUpdate(undefined, "selesai")}
-                            disabled={isUpdating}
-                            className="btn-teal w-full min-h-[44px]"
-                          >
-                            {isUpdating ? "Menyimpan..." : "Tandai selesai"}
-                          </button>
-                        ) : newStatus === "ditolak" ? (
-                          <button
-                            type="button"
-                            onClick={() => handleSubmitUpdate(undefined, "ditolak")}
-                            disabled={isUpdating}
-                            className="btn-danger-outline w-full min-h-[44px]"
-                          >
-                            {isUpdating ? "Menolak..." : "Tolak laporan"}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleSubmitUpdate()}
-                            disabled={isUpdating}
-                            className="btn-teal w-full min-h-[44px]"
-                          >
-                            {isUpdating ? "Menyimpan..." : "Simpan perubahan"}
-                          </button>
-                        )}
+                      {(() => {
+                        const hasChanges =
+                          newStatus !== detailData.status ||
+                          (selectedCategoryId !== null && selectedCategoryId !== detailData.category_id) ||
+                          note.trim().length > 0;
+                        const canReject =
+                          VALID_STATUS_TRANSITIONS[detailData.status]?.includes("ditolak") ?? false;
 
-                        {newStatus !== "ditolak" && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setNewStatus("ditolak");
-                            }}
-                            className="btn-danger-outline w-full text-xs min-h-[40px]"
-                          >
-                            Tolak laporan
-                          </button>
-                        )}
+                        return (
+                          <div className="pt-2 space-y-2">
+                            {newStatus === "selesai" && detailData.status !== "selesai" ? (
+                              <button
+                                type="button"
+                                onClick={() => handleSubmitUpdate(undefined, "selesai")}
+                                disabled={isUpdating}
+                                className="btn-teal w-full min-h-[44px]"
+                              >
+                                {isUpdating ? "Menyimpan..." : "Tandai selesai"}
+                              </button>
+                            ) : newStatus === "ditolak" && detailData.status !== "ditolak" ? (
+                              <button
+                                type="button"
+                                onClick={() => handleSubmitUpdate(undefined, "ditolak")}
+                                disabled={isUpdating}
+                                className="btn-danger-outline w-full min-h-[44px]"
+                              >
+                                {isUpdating ? "Menolak..." : "Tolak laporan"}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleSubmitUpdate()}
+                                disabled={isUpdating || !hasChanges}
+                                className="btn-teal w-full min-h-[44px]"
+                              >
+                                {isUpdating ? "Menyimpan..." : "Simpan perubahan"}
+                              </button>
+                            )}
 
-                        {newStatus === "ditolak" && (
-                          <p className="text-[11px] text-[var(--danger)] text-center">
-                            Menolak memerlukan alasan
-                          </p>
-                        )}
-                      </div>
+                            {canReject && newStatus !== "ditolak" && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setNewStatus("ditolak");
+                                }}
+                                className="btn-danger-outline w-full text-xs min-h-[40px]"
+                              >
+                                Tolak laporan
+                              </button>
+                            )}
+
+                            {newStatus === "ditolak" && detailData.status !== "ditolak" && (
+                              <p className="text-[11px] text-[var(--danger)] text-center">
+                                Menolak memerlukan alasan
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>

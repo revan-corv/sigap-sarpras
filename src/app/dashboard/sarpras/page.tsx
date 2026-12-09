@@ -8,7 +8,9 @@ export const metadata = {
   description: "Pengelolaan master data lokasi dan kategori sarpras Perpustakaan Daerah Bangkalan",
 };
 
-export default async function SarprasPage() {
+export default async function SarprasPage(props: {
+  searchParams?: Promise<{ tab?: string }>;
+}) {
   const staff = await getStaffSession();
   if (!staff) {
     redirect("/login");
@@ -19,7 +21,10 @@ export default async function SarprasPage() {
     redirect("/dashboard");
   }
 
+  const searchParams = props.searchParams ? await props.searchParams : undefined;
+  const initialTab = searchParams?.tab === "kategori" ? "kategori" : "lokasi";
+
   const initialData = await getSarprasData();
 
-  return <SarprasClient initialData={initialData} staff={staff} />;
+  return <SarprasClient initialData={initialData} staff={staff} initialTab={initialTab} />;
 }

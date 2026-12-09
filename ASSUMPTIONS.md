@@ -50,13 +50,14 @@ Dokumen ini mencatat asumsi implementasi dan keputusan desain teknis sesuai poin
 - **Ganti Kata Sandi Mandiri**: Seluruh staf (baik admin maupun petugas) dapat mengganti kata sandi mereka sendiri di rute `/dashboard/akun` dengan verifikasi kata sandi saat ini melalui `signInWithPassword`.
 - **Rute `/dashboard/akun`**: Terproteksi secara berlapis oleh `proxy.ts` (Next.js Edge middleware) dan Server Component `requireStaff()`.
 
-### 9. Elemen Desain yang Menunggu Fase Fungsional (Desain Final v3)
-Sesuai aturan Bagian 6 spesifikasi UI v3, elemen-elemen desain berikut belum memiliki padanan skema database, server action, atau rute backend di aplikasi saat ini sehingga tidak dibuat semu dan dicatat sebagai "menunggu fase fungsional":
-1. **Filter "Kategori" pada toolbar dashboard**: data keluhan saat ini baru dikategorikan oleh petugas di dalam panel detail, belum ada endpoint filter per-kategori di toolbar daftar laporan.
-2. **Panel Ringkasan "Per Kategori"**: agregasi `stats` pada backend saat ini hanya memuat hitungan per status (total, baru, diproses, selesai, ditolak).
-3. **Paginasi Tabel Laporan**: seluruh data saat ini dimuat sekaligus dan difilter langsung di sisi klien.
-4. **Halaman Sub-Dashboard Mandiri (`/dashboard/lokasi`, `/dashboard/kategori`)**: rute-rute ini belum tersedia di kode sumber aplikasi.
-5. **Halaman / Fitur Kode QR**: rute dan generator QR publik tidak dibuat karena belum ada fungsinya di sistem saat ini.
+### 9. Status Fitur Lanjutan (Pembaruan)
+Fitur-fitur berikut yang sebelumnya dicatat sebagai rencana kini telah diimplementasikan di codebase:
+1. **Filter "Kategori" pada toolbar dashboard**: tersedia di `/dashboard` (`dashboard-client.tsx`).
+2. **Panel Ringkasan "Per Kategori"**: tersedia di `/dashboard` dengan chip interaktif filter cepat.
+3. **Paginasi Tabel Laporan**: tersedia di `/dashboard` (10 item per halaman).
+4. **Halaman Sub-Dashboard Manajemen Sarpras**: tersedia di `/dashboard/sarpras` (dengan rute pintas `/dashboard/lokasi` dan `/dashboard/kategori` yang mengarahkan ke tab masing-masing).
+5. **Laporan Rekapitulasi Pimpinan**: tersedia di `/dashboard/rekapitulasi` lengkap dengan format cetak/PDF.
+6. **Halaman / Fitur Kode QR**: belum dibuat dan tidak dimasukkan agar tidak menjadi UI semu.
 
 
 

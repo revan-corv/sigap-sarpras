@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { MODEL_LABEL_TO_CATEGORY_NAME } from "@/lib/classifier/mapping";
 
 export interface CategoryOption {
@@ -29,7 +29,7 @@ export function SuggestedCategory({
   onSelectCategory,
 }: SuggestedCategoryProps) {
   const [loading, setLoading] = useState<boolean>(false);
-  const [suggestions, setSuggestions] = useState<SuggestionItem[]>([]);
+  const [rawSuggestions, setRawSuggestions] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -62,29 +62,7 @@ export function SuggestedCategory({
         } = await res.json();
 
         if (isCancelled) return;
-
-        const rawList = data.suggestions || [];
-        const items: SuggestionItem[] = rawList.map((rawLabel, index) => {
-          // Petakan label model (mis. 'AC') ke nama kategori database (mis. 'AC / pendingin')
-          const mappedName =
-            MODEL_LABEL_TO_CATEGORY_NAME[rawLabel] || rawLabel;
-
-          // Cari ID kategori dari database yang sesuai
-          const matchedCategory = categories.find(
-            (c) =>
-              c.name.trim().toLowerCase() === mappedName.trim().toLowerCase() ||
-              c.name.trim().toLowerCase() === rawLabel.trim().toLowerCase()
-          );
-
-          return {
-            rank: index + 1,
-            label: rawLabel,
-            categoryName: mappedName,
-            categoryId: matchedCategory ? matchedCategory.id : null,
-          };
-        });
-
-        setSuggestions(items);
+        setRawSuggestions(data.suggestions || []);
       } catch (err) {
         if (!isCancelled) {
           setError(
@@ -103,7 +81,27 @@ export function SuggestedCategory({
     return () => {
       isCancelled = true;
     };
-  }, [description, categories]);
+  }, [description]);
+
+  const suggestions: SuggestionItem[] = useMemo(
+    () =>
+      rawSuggestions.map((rawLabel, index) => {
+        const mappedName = MODEL_LABEL_TO_CATEGORY_NAME[rawLabel] || rawLabel;
+        const matchedCategory = categories.find(
+          (c) =>
+            c.name.trim().toLowerCase() === mappedName.trim().toLowerCase() ||
+            c.name.trim().toLowerCase() === rawLabel.trim().toLowerCase()
+        );
+
+        return {
+          rank: index + 1,
+          label: rawLabel,
+          categoryName: mappedName,
+          categoryId: matchedCategory ? matchedCategory.id : null,
+        };
+      }),
+    [rawSuggestions, categories]
+  );
 
   if (loading) {
     return (

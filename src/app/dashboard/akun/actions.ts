@@ -3,11 +3,17 @@
 import { createServiceClient } from "@/lib/supabase";
 import { requireStaff, requireAdmin, createServerAuthClient } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import {
   createStaffSchema,
   changePasswordSchema,
   passwordSchema,
 } from "@/lib/validation";
+
+const staffIdSchema = z.string().uuid("ID akun petugas tidak valid.");
+const staffRoleSchema = z.enum(["admin", "petugas"], {
+  message: "Peran akun harus berupa admin atau petugas.",
+});
 
 export type StaffAccountItem = {
   id: string;
@@ -70,7 +76,7 @@ export async function getStaffManagementData(): Promise<StaffManagementData> {
           .order("created_at", { ascending: false });
         accounts = (fallbackAccounts ?? []).map((a) => ({
           ...a,
-          role: "admin" as const,
+          role: "petugas" as const,
         }));
       } else {
         console.error("[SIGAP] Gagal mengambil daftar akun:", accErr.message);
@@ -251,7 +257,13 @@ export async function toggleStaffStatus(targetId: string, setActive: boolean): P
     return { success: false, error: (err as Error).message };
   }
 
-  if (targetId === admin.id) {
+  const parsedId = staffIdSchema.safeParse(targetId);
+  if (!parsedId.success) {
+    return { success: false, error: "ID akun petugas tidak valid." };
+  }
+  const activeFlag = Boolean(setActive);
+
+  if (parsedId.data === admin.id) {
     return { success: false, error: "Anda tidak dapat menonaktifkan akun Anda sendiri." };
   }
 
@@ -261,15 +273,22 @@ export async function toggleStaffStatus(targetId: string, setActive: boolean): P
   const { data: targetProfile, error: fetchErr } = await supabase
     .from("staff_profiles")
     .select("id, full_name, email, role, is_active")
-    .eq("id", targetId)
+    .eq("id", parsedId.data)
     .maybeSingle();
 
   if (fetchErr || !targetProfile) {
     return { success: false, error: "Akun petugas tidak ditemukan." };
   }
 
+  if (targetProfile.is_active === activeFlag) {
+    return {
+      success: true,
+      message: `Akun ${targetProfile.full_name} sudah ${activeFlag ? "aktif" : "nonaktif"}.`,
+    };
+  }
+
   // Jika menonaktifkan admin, pastikan ada minimal 1 admin aktif lain
-  if (!setActive && targetProfile.role === "admin") {
+  if (!activeFlag && targetProfile.role === "admin") {
     const { count } = await supabase
       .from("staff_profiles")
       .select("*", { count: "exact", head: true })
@@ -286,8 +305,8 @@ export async function toggleStaffStatus(targetId: string, setActive: boolean): P
 
   const { error: updateErr } = await supabase
     .from("staff_profiles")
-    .update({ is_active: setActive })
-    .eq("id", targetId);
+    .update({ is_active: activeFlag })
+    .eq("id", parsedId.data);
 
   if (updateErr) {
     console.error("[SIGAP] Gagal memperbarui status aktif akun:", updateErr.message);
@@ -296,15 +315,15 @@ export async function toggleStaffStatus(targetId: string, setActive: boolean): P
 
   await recordAuditLog({
     actorId: admin.id,
-    targetId,
-    action: setActive ? "enable" : "disable",
-    note: `${setActive ? "Mengaktifkan" : "Menonaktifkan"} akun ${targetProfile.full_name} (${targetProfile.email})`,
+    targetId: parsedId.data,
+    action: activeFlag ? "enable" : "disable",
+    note: `${activeFlag ? "Mengaktifkan" : "Menonaktifkan"} akun ${targetProfile.full_name} (${targetProfile.email})`,
   });
 
   revalidatePath("/dashboard/akun");
   return {
     success: true,
-    message: `Akun ${targetProfile.full_name} berhasil ${setActive ? "diaktifkan" : "dinonaktifkan"}.`,
+    message: `Akun ${targetProfile.full_name} berhasil ${activeFlag ? "diaktifkan" : "dinonaktifkan"}.`,
   };
 }
 
@@ -322,24 +341,38 @@ export async function changeStaffRole(
     return { success: false, error: (err as Error).message };
   }
 
+  const parsedId = staffIdSchema.safeParse(targetId);
+  if (!parsedId.success) {
+    return { success: false, error: "ID akun petugas tidak valid." };
+  }
+  const parsedRole = staffRoleSchema.safeParse(newRole);
+  if (!parsedRole.success) {
+    return {
+      success: false,
+      error: parsedRole.error.issues[0]?.message ?? "Peran tidak valid.",
+    };
+  }
+  const validTargetId = parsedId.data;
+  const validNewRole = parsedRole.data;
+
   const supabase = createServiceClient();
 
   const { data: targetProfile, error: fetchErr } = await supabase
     .from("staff_profiles")
     .select("id, full_name, email, role, is_active")
-    .eq("id", targetId)
+    .eq("id", validTargetId)
     .maybeSingle();
 
   if (fetchErr || !targetProfile) {
     return { success: false, error: "Akun petugas tidak ditemukan." };
   }
 
-  if (targetProfile.role === newRole) {
+  if (targetProfile.role === validNewRole) {
     return { success: false, error: "Peran akun tidak berubah." };
   }
 
   // Jika admin menurunkan perannya sendiri, pastikan masih ada admin aktif lain
-  if (targetId === admin.id && newRole === "petugas") {
+  if (validTargetId === admin.id && validNewRole === "petugas") {
     const { count } = await supabase
       .from("staff_profiles")
       .select("*", { count: "exact", head: true })
@@ -356,8 +389,8 @@ export async function changeStaffRole(
 
   const { error: updateErr } = await supabase
     .from("staff_profiles")
-    .update({ role: newRole })
-    .eq("id", targetId);
+    .update({ role: validNewRole })
+    .eq("id", validTargetId);
 
   if (updateErr) {
     console.error("[SIGAP] Gagal mengubah peran akun:", updateErr.message);
@@ -366,15 +399,15 @@ export async function changeStaffRole(
 
   await recordAuditLog({
     actorId: admin.id,
-    targetId,
+    targetId: validTargetId,
     action: "change_role",
-    note: `Mengubah peran ${targetProfile.full_name} menjadi ${newRole.toUpperCase()}`,
+    note: `Mengubah peran ${targetProfile.full_name} menjadi ${validNewRole.toUpperCase()}`,
   });
 
   revalidatePath("/dashboard/akun");
   return {
     success: true,
-    message: `Peran ${targetProfile.full_name} berhasil diubah menjadi ${newRole}.`,
+    message: `Peran ${targetProfile.full_name} berhasil diubah menjadi ${validNewRole}.`,
   };
 }
 
@@ -392,6 +425,12 @@ export async function adminResetStaffPassword(
     return { success: false, error: (err as Error).message };
   }
 
+  const parsedId = staffIdSchema.safeParse(targetId);
+  if (!parsedId.success) {
+    return { success: false, error: "ID akun petugas tidak valid." };
+  }
+  const validTargetId = parsedId.data;
+
   const parsed = passwordSchema.safeParse(newPassword);
   if (!parsed.success) {
     return {
@@ -405,7 +444,7 @@ export async function adminResetStaffPassword(
   const { data: targetProfile, error: fetchErr } = await supabase
     .from("staff_profiles")
     .select("id, full_name, email")
-    .eq("id", targetId)
+    .eq("id", validTargetId)
     .maybeSingle();
 
   if (fetchErr || !targetProfile) {
@@ -413,7 +452,7 @@ export async function adminResetStaffPassword(
   }
 
   // Update password di Supabase Auth
-  const { error: authErr } = await supabase.auth.admin.updateUserById(targetId, {
+  const { error: authErr } = await supabase.auth.admin.updateUserById(validTargetId, {
     password: newPassword,
   });
 
@@ -426,11 +465,11 @@ export async function adminResetStaffPassword(
   await supabase
     .from("staff_profiles")
     .update({ failed_login_count: 0, locked_until: null })
-    .eq("id", targetId);
+    .eq("id", validTargetId);
 
   await recordAuditLog({
     actorId: admin.id,
-    targetId,
+    targetId: validTargetId,
     action: "reset_password",
     note: `Mereset kata sandi akun ${targetProfile.full_name} (${targetProfile.email})`,
   });
@@ -473,9 +512,8 @@ export async function changeOwnPassword(formData: FormData): Promise<ActionResul
     return { success: false, error: "Kata sandi saat ini salah." };
   }
 
-  // Update ke kata sandi baru
-  const supabase = createServiceClient();
-  const { error: updateErr } = await supabase.auth.admin.updateUserById(staff.id, {
+  // Update ke kata sandi baru lewat sesi user yang baru diverifikasi agar cookie sesi tetap sinkron
+  const { error: updateErr } = await authClient.auth.updateUser({
     password: newPassword,
   });
 
@@ -485,6 +523,7 @@ export async function changeOwnPassword(formData: FormData): Promise<ActionResul
   }
 
   // Reset hitungan gagal jika ada
+  const supabase = createServiceClient();
   await supabase
     .from("staff_profiles")
     .update({ failed_login_count: 0, locked_until: null })

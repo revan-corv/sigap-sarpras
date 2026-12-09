@@ -15,21 +15,24 @@ import {
   toggleLocationStatus,
   deleteLocation,
   moveLocation,
+  reorderLocations,
   createCategory,
   updateCategory,
   toggleCategoryStatus,
   deleteCategory,
   moveCategory,
+  reorderCategories,
 } from "./actions";
 
 interface SarprasClientProps {
   initialData: SarprasData;
   staff: StaffUser;
+  initialTab?: "lokasi" | "kategori";
 }
 
-export default function SarprasClient({ initialData, staff }: SarprasClientProps) {
+export default function SarprasClient({ initialData, staff, initialTab = "lokasi" }: SarprasClientProps) {
   const [data, setData] = useState<SarprasData>(initialData);
-  const [activeTab, setActiveTab] = useState<"lokasi" | "kategori">("lokasi");
+  const [activeTab, setActiveTab] = useState<"lokasi" | "kategori">(initialTab);
 
   // Search filter
   const [searchTerm, setSearchTerm] = useState("");
@@ -267,22 +270,24 @@ export default function SarprasClient({ initialData, staff }: SarprasClientProps
     if (!fromId || fromId === targetId) return;
     dragIdRef.current = null;
 
-    // Tentukan arah berdasarkan posisi dalam array
+    // Pindahkan item ke posisi target dan simpan dalam 1 request
     const fromIndex = data.locations.findIndex((l) => l.id === fromId);
     const toIndex = data.locations.findIndex((l) => l.id === targetId);
     if (fromIndex === -1 || toIndex === -1) return;
 
-    // Lakukan swap berurutan
-    const steps = Math.abs(toIndex - fromIndex);
-    const dir = toIndex > fromIndex ? "down" : "up";
+    const reordered = [...data.locations];
+    const [moved] = reordered.splice(fromIndex, 1);
+    reordered.splice(toIndex, 0, moved);
+    const orderedIds = reordered.map((l) => l.id);
 
     startTransition(async () => {
-      for (let i = 0; i < steps; i++) {
-        await moveLocation(fromId, dir);
+      const res = await reorderLocations(orderedIds);
+      if (!res.success) {
+        showToast(res.error, "error");
       }
       await refreshData();
     });
-  }, [data.locations, startTransition]);
+  }, [data.locations, showToast, startTransition]);
 
   // ── Drag-and-Drop Handlers Kategori ──
   const handleCatDragStart = useCallback((e: React.DragEvent, id: number) => {
@@ -316,16 +321,19 @@ export default function SarprasClient({ initialData, staff }: SarprasClientProps
     const toIndex = data.categories.findIndex((c) => c.id === targetId);
     if (fromIndex === -1 || toIndex === -1) return;
 
-    const steps = Math.abs(toIndex - fromIndex);
-    const dir = toIndex > fromIndex ? "down" : "up";
+    const reordered = [...data.categories];
+    const [moved] = reordered.splice(fromIndex, 1);
+    reordered.splice(toIndex, 0, moved);
+    const orderedIds = reordered.map((c) => c.id);
 
     startTransition(async () => {
-      for (let i = 0; i < steps; i++) {
-        await moveCategory(fromId, dir);
+      const res = await reorderCategories(orderedIds);
+      if (!res.success) {
+        showToast(res.error, "error");
       }
       await refreshData();
     });
-  }, [data.categories, startTransition]);
+  }, [data.categories, showToast, startTransition]);
 
   // Filtered lists
   const filteredLocations = data.locations.filter((loc) => {
@@ -378,6 +386,16 @@ export default function SarprasClient({ initialData, staff }: SarprasClientProps
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
               </svg>
               <span className="hidden sm:inline">Dasbor</span>
+            </Link>
+
+            <Link
+              href="/dashboard/rekapitulasi"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              <span className="hidden sm:inline">Rekapitulasi</span>
             </Link>
 
             <Link

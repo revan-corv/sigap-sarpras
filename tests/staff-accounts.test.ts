@@ -9,13 +9,43 @@
  * - Logika proteksi administrasi (self-disable, role guard)
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   createStaffSchema,
   staffEmailSchema,
   passwordSchema,
   changePasswordSchema,
 } from "../src/lib/validation";
+import * as supabaseModule from "../src/lib/supabase";
+import * as ssrModule from "@supabase/ssr";
+import { getStaffSession, loginStaff } from "../src/lib/auth";
+
+const mockSignInWithPassword = vi.fn();
+const mockSignOut = vi.fn(async () => ({ error: null }));
+
+vi.mock("next/headers", () => ({
+  cookies: vi.fn(async () => ({
+    getAll: () => [],
+    set: () => { },
+  })),
+}));
+
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+}));
+
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: vi.fn(() => ({
+    auth: {
+      getUser: async () => ({
+        data: { user: { id: "staff-1" } },
+        error: null,
+      }),
+      signInWithPassword: mockSignInWithPassword,
+      signOut: mockSignOut,
+    },
+  })),
+}));
 
 describe("staffEmailSchema", () => {
   it("melakukan normalisasi email ke huruf kecil dan menghapus spasi luar", () => {
@@ -151,5 +181,158 @@ describe("Logika proteksi administrasi", () => {
     const activeAdminCount = 2;
     const canDisable = activeAdminCount > 1;
     expect(canDisable).toBe(true);
+  });
+});
+
+describe("getStaffSession fallback role (fail-closed)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("memberikan peran paling rendah ('petugas') jika kolom role belum ada (error 42703)", async () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-key";
+
+    let callCount = 0;
+    vi.spyOn(supabaseModule, "createServiceClient").mockReturnValue({
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            eq: () => ({
+              maybeSingle: async () => {
+                callCount++;
+                if (callCount === 1) {
+                  return { data: null, error: { code: "42703", message: "column role does not exist" } };
+                }
+                return {
+                  data: {
+                    id: "staff-1",
+                    email: "staf@perpus.go.id",
+                    full_name: "Staf Biasa",
+                    is_active: true,
+                  },
+                  error: null,
+                };
+              },
+            }),
+          }),
+        }),
+      }),
+    } as unknown as ReturnType<typeof supabaseModule.createServiceClient>);
+
+    const session = await getStaffSession();
+    expect(session).not.toBeNull();
+    expect(session?.role).toBe("petugas");
+  });
+});
+
+describe("loginStaff anti-enumerasi & lockout", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    mockSignInWithPassword.mockReset();
+    mockSignOut.mockClear();
+  });
+
+  it("mengembalikan pesan error generik identik baik profil ada maupun tidak (tidak bocorkan status nonaktif)", async () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-key";
+
+    // Skenario 1: profil ada & nonaktif, tetapi kata sandi salah
+    mockSignInWithPassword.mockResolvedValueOnce({
+      data: { user: null },
+      error: { message: "Invalid login credentials" },
+    });
+    vi.spyOn(supabaseModule, "createServiceClient").mockReturnValue({
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: {
+                id: "staff-inactive",
+                email: "nonaktif@perpus.go.id",
+                full_name: "Nonaktif",
+                is_active: false,
+                failed_login_count: 0,
+                locked_until: null,
+              },
+              error: null,
+            }),
+          }),
+        }),
+        update: () => ({ eq: async () => ({ error: null }) }),
+      }),
+    } as unknown as ReturnType<typeof supabaseModule.createServiceClient>);
+
+    const fd1 = new FormData();
+    fd1.set("email", "nonaktif@perpus.go.id");
+    fd1.set("password", "salah-total");
+    const res1 = await loginStaff(fd1);
+
+    // Skenario 2: profil tidak ada sama sekali
+    mockSignInWithPassword.mockResolvedValueOnce({
+      data: { user: null },
+      error: { message: "Invalid login credentials" },
+    });
+    vi.spyOn(supabaseModule, "createServiceClient").mockReturnValue({
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({ data: null, error: null }),
+          }),
+        }),
+      }),
+    } as unknown as ReturnType<typeof supabaseModule.createServiceClient>);
+
+    const fd2 = new FormData();
+    fd2.set("email", "tidakada@perpus.go.id");
+    fd2.set("password", "salah-total");
+    const res2 = await loginStaff(fd2);
+
+    expect(res1).toEqual(res2);
+    expect(res1.success).toBe(false);
+    if (!res1.success) {
+      expect(res1.error).toBe("Email atau kata sandi salah.");
+    }
+    expect(ssrModule.createServerClient).toHaveBeenCalled();
+  });
+
+  it("menolak login & signOut jika user auth ada tetapi akun dinonaktifkan (saat password benar)", async () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-key";
+
+    mockSignInWithPassword.mockResolvedValueOnce({
+      data: { user: { id: "staff-inactive" } },
+      error: null,
+    });
+    vi.spyOn(supabaseModule, "createServiceClient").mockReturnValue({
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: {
+                id: "staff-inactive",
+                email: "nonaktif@perpus.go.id",
+                full_name: "Nonaktif",
+                is_active: false,
+                failed_login_count: 0,
+                locked_until: null,
+              },
+              error: null,
+            }),
+          }),
+        }),
+      }),
+    } as unknown as ReturnType<typeof supabaseModule.createServiceClient>);
+
+    const fd = new FormData();
+    fd.set("email", "nonaktif@perpus.go.id");
+    fd.set("password", "PasswordBenar123");
+    const res = await loginStaff(fd);
+
+    expect(res.success).toBe(false);
+    if (!res.success) {
+      expect(res.error).toContain("dinonaktifkan");
+    }
+    expect(mockSignOut).toHaveBeenCalledTimes(1);
   });
 });

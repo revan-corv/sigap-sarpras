@@ -59,8 +59,8 @@ export type ComplaintDetail = DashboardComplaintItem & {
 export type DashboardData = {
   stats: DashboardStats;
   complaints: DashboardComplaintItem[];
-  locations: { id: number; name: string }[];
-  categories: { id: number; name: string }[];
+  locations: { id: number; name: string; is_active?: boolean }[];
+  categories: { id: number; name: string; is_active?: boolean }[];
 };
 
 /**
@@ -74,58 +74,78 @@ export async function getDashboardData(): Promise<DashboardData> {
 
   const supabase = createServiceClient();
 
+  const fetchAllComplaints = async () => {
+    const PAGE_SIZE = 1000;
+    const allRows: unknown[] = [];
+    let from = 0;
+
+    while (true) {
+      const { data: batch, error } = await supabase
+        .from("complaints")
+        .select(
+          `
+          id,
+          ticket_code,
+          reporter_name,
+          reporter_contact,
+          reporter_email,
+          reporter_area,
+          description,
+          status,
+          rejection_reason,
+          created_at,
+          updated_at,
+          resolved_at,
+          location_id,
+          category_id,
+          locations ( name, floor ),
+          categories ( name ),
+          complaint_photos ( photo_path, photo_type )
+        `
+        )
+        .order("created_at", { ascending: false })
+        .range(from, from + PAGE_SIZE - 1);
+
+      if (error) {
+        console.error("[SIGAP] Gagal mengambil daftar complaints:", error.message);
+        break;
+      }
+      if (!batch || batch.length === 0) break;
+      allRows.push(...batch);
+      if (batch.length < PAGE_SIZE) break;
+      from += PAGE_SIZE;
+    }
+
+    return allRows;
+  };
+
   const [
-    { data: complaintsData },
+    complaintsData,
     { data: rawLocData, error: locFilterErr },
     { data: rawCatData, error: catFilterErr },
   ] = await Promise.all([
-    supabase
-      .from("complaints")
-      .select(
-        `
-        id,
-        ticket_code,
-        reporter_name,
-        reporter_contact,
-        reporter_email,
-        reporter_area,
-        description,
-        status,
-        rejection_reason,
-        created_at,
-        updated_at,
-        resolved_at,
-        location_id,
-        category_id,
-        locations ( name, floor ),
-        categories ( name ),
-        complaint_photos ( photo_path, photo_type )
-      `
-      )
-      .order("created_at", { ascending: false }),
+    fetchAllComplaints(),
     supabase
       .from("locations")
-      .select("id, name")
-      .eq("is_active", true)
+      .select("id, name, is_active")
       .order("sort_order", { ascending: true })
       .order("id", { ascending: true }),
     supabase
       .from("categories")
-      .select("id, name")
-      .eq("is_active", true)
+      .select("id, name, is_active")
       .order("sort_order", { ascending: true })
       .order("id", { ascending: true }),
   ]);
 
   let locationsData = rawLocData;
   if (locFilterErr && locFilterErr.code === "42703") {
-    const fb = await supabase.from("locations").select("id, name").eq("is_active", true).order("id");
+    const fb = await supabase.from("locations").select("id, name, is_active").order("id");
     locationsData = fb.data;
   }
 
   let categoriesData = rawCatData;
   if (catFilterErr && catFilterErr.code === "42703") {
-    const fb = await supabase.from("categories").select("id, name").eq("is_active", true).order("id");
+    const fb = await supabase.from("categories").select("id, name, is_active").order("id");
     categoriesData = fb.data;
   }
 
@@ -276,28 +296,40 @@ export async function getComplaintDetail(complaintId: number): Promise<Complaint
     })
   );
 
-  // Ambil data staf untuk logs
-  const logsWithNames = await Promise.all(
-    (logsData as Array<{ id: number; changed_by: string | null; status_before: string; status_after: string; note: string | null; changed_at: string }> ?? []).map(async (log) => {
-      let changerName: string | null = "Sistem / Pelapor";
-      if (log.changed_by) {
-        const { data: profile } = await supabase
-          .from("staff_profiles")
-          .select("full_name")
-          .eq("id", log.changed_by)
-          .maybeSingle();
-        if (profile) changerName = profile.full_name;
-      }
-      return {
-        id: log.id,
-        status_before: log.status_before,
-        status_after: log.status_after,
-        note: log.note,
-        changed_at: log.changed_at,
-        changer_name: changerName,
-      };
-    })
+  // Ambil data staf untuk seluruh logs sekaligus (hindari query N+1)
+  const rawLogs = (logsData ?? []) as Array<{
+    id: number;
+    changed_by: string | null;
+    status_before: string;
+    status_after: string;
+    note: string | null;
+    changed_at: string;
+  }>;
+
+  const changerIds = Array.from(
+    new Set(rawLogs.map((l) => l.changed_by).filter((id): id is string => Boolean(id)))
   );
+  const changerNameMap = new Map<string, string>();
+  if (changerIds.length > 0) {
+    const { data: profiles } = await supabase
+      .from("staff_profiles")
+      .select("id, full_name")
+      .in("id", changerIds);
+    for (const prof of profiles ?? []) {
+      changerNameMap.set(prof.id, prof.full_name);
+    }
+  }
+
+  const logsWithNames = rawLogs.map((log) => ({
+    id: log.id,
+    status_before: log.status_before,
+    status_after: log.status_after,
+    note: log.note,
+    changed_at: log.changed_at,
+    changer_name: log.changed_by
+      ? changerNameMap.get(log.changed_by) ?? "Petugas Terhapus"
+      : "Sistem / Pelapor",
+  }));
 
   const loc = c.locations as unknown as { name: string; floor: string | null } | null;
   const cat = c.categories as unknown as { name: string } | null;
@@ -343,13 +375,18 @@ export async function updateComplaintStatus(formData: FormData): Promise<UpdateS
   const complaintId = Number(formData.get("complaintId"));
   const newStatus = formData.get("status") as "baru" | "diproses" | "selesai" | "ditolak";
   const categoryIdRaw = formData.get("categoryId");
-  const categoryId = categoryIdRaw ? Number(categoryIdRaw) : null;
+  const hasCategoryInput = categoryIdRaw !== null && String(categoryIdRaw).trim() !== "";
+  const categoryId = hasCategoryInput ? Number(categoryIdRaw) : null;
   const note = String(formData.get("note") || "").trim();
   const rejectionReason = String(formData.get("rejectionReason") || "").trim();
   const photoSelesai = formData.get("photoSelesai") as File | null;
 
-  if (!complaintId || !newStatus) {
+  if (!Number.isInteger(complaintId) || complaintId <= 0 || !newStatus) {
     return { success: false, error: "Data status atau ID tiket tidak lengkap." };
+  }
+
+  if (hasCategoryInput && (categoryId === null || !Number.isInteger(categoryId) || categoryId <= 0)) {
+    return { success: false, error: "Kategori yang dipilih tidak valid." };
   }
 
   // Validasi nilai status yang diterima
@@ -364,10 +401,21 @@ export async function updateComplaintStatus(formData: FormData): Promise<UpdateS
 
   const supabase = createServiceClient();
 
+  if (categoryId !== null) {
+    const { data: catRow } = await supabase
+      .from("categories")
+      .select("id")
+      .eq("id", categoryId)
+      .maybeSingle();
+    if (!catRow) {
+      return { success: false, error: "Kategori yang dipilih tidak ditemukan." };
+    }
+  }
+
   // Ambil complaint saat ini (hanya kolom yang pasti ada di schema awal)
   const { data: currentComplaint, error: fetchErr } = await supabase
     .from("complaints")
-    .select("id, ticket_code, status, reporter_email")
+    .select("id, ticket_code, status, category_id, reporter_email")
     .eq("id", complaintId)
     .single();
 
@@ -376,12 +424,16 @@ export async function updateComplaintStatus(formData: FormData): Promise<UpdateS
   }
 
   const statusBefore = currentComplaint.status as string;
+  const statusChanged = statusBefore !== newStatus;
+  const categoryChanged =
+    categoryId !== null && categoryId !== currentComplaint.category_id;
 
-  // ── Validasi transisi status ──
-  if (statusBefore === newStatus) {
-    return { success: false, error: "Status tiket tidak berubah." };
-  }
-  if (!isValidStatusTransition(statusBefore, newStatus)) {
+  // ── Validasi transisi status & perubahan ──
+  if (!statusChanged) {
+    if (!categoryChanged && !note) {
+      return { success: false, error: "Tidak ada perubahan status, kategori, atau catatan." };
+    }
+  } else if (!isValidStatusTransition(statusBefore, newStatus)) {
     return {
       success: false,
       error: `Perubahan dari "${statusBefore}" ke "${newStatus}" tidak diizinkan.`,
@@ -389,7 +441,7 @@ export async function updateComplaintStatus(formData: FormData): Promise<UpdateS
   }
 
   // 1. Upload foto bukti selesai (nama file UUID acak)
-  if (photoSelesai && photoSelesai.size > 0 && newStatus === "selesai") {
+  if (statusChanged && photoSelesai && photoSelesai.size > 0 && newStatus === "selesai") {
     const MAX_BYTES = 3 * 1024 * 1024;
     if (photoSelesai.size > MAX_BYTES) {
       return { success: false, error: "Ukuran foto bukti selesai terlalu besar. Maksimal 3 MB." };
@@ -429,21 +481,23 @@ export async function updateComplaintStatus(formData: FormData): Promise<UpdateS
 
   // 2. Perbarui tabel complaints — payload utama (hanya kolom yang PASTI ada sejak schema awal)
   const coreUpdatePayload: Record<string, unknown> = {
-    status: newStatus,
     updated_at: new Date().toISOString(),
   };
 
-  if (categoryId) {
-    coreUpdatePayload.category_id = categoryId;
+  if (statusChanged) {
+    coreUpdatePayload.status = newStatus;
+    if (newStatus === "ditolak") {
+      coreUpdatePayload.rejection_reason = rejectionReason;
+    } else if (newStatus === "selesai") {
+      coreUpdatePayload.resolved_at = new Date().toISOString();
+      coreUpdatePayload.rejection_reason = null;
+    } else {
+      coreUpdatePayload.rejection_reason = null;
+    }
   }
 
-  if (newStatus === "ditolak") {
-    coreUpdatePayload.rejection_reason = rejectionReason;
-  } else if (newStatus === "selesai") {
-    coreUpdatePayload.resolved_at = new Date().toISOString();
-    coreUpdatePayload.rejection_reason = null;
-  } else {
-    coreUpdatePayload.rejection_reason = null;
+  if (categoryId) {
+    coreUpdatePayload.category_id = categoryId;
   }
 
   // Update utama — tidak menyertakan kolom saran agar tidak gagal jika migrasi 003 belum dijalankan
@@ -457,20 +511,17 @@ export async function updateComplaintStatus(formData: FormData): Promise<UpdateS
     return { success: false, error: "Gagal memperbarui status. Silakan coba lagi." };
   }
 
-  // ── Hitung saran kategori & category_suggestion_hit (update terpisah, non-blocking) ──
-  // Kolom ini hanya ada setelah migrasi 003 dijalankan.
-  // Jika belum ada, error diabaikan agar update utama tidak terganggu.
-  void (async () => {
-    try {
-      const { data: complaintDetail } = await supabase
-        .from("complaints")
-        .select("description")
-        .eq("id", complaintId)
-        .maybeSingle();
+  // ── Hitung saran kategori & category_suggestion_hit (di-await agar tuntas sebelum respons serverless selesai) ──
+  // Kolom ini hanya ada setelah migrasi 003 dijalankan; error diabaikan agar update utama tidak terganggu.
+  try {
+    const { data: complaintDetail } = await supabase
+      .from("complaints")
+      .select("description")
+      .eq("id", complaintId)
+      .maybeSingle();
 
-      const description = (complaintDetail as { description?: string } | null)?.description;
-      if (!description) return;
-
+    const description = (complaintDetail as { description?: string } | null)?.description;
+    if (description) {
       const { suggestions, modelVersion } = getTop2Suggestions(description);
       const top1ModelLabel = suggestions[0];
 
@@ -479,11 +530,12 @@ export async function updateComplaintStatus(formData: FormData): Promise<UpdateS
         category_model_version: modelVersion,
       };
 
-      if (categoryId) {
+      const effectiveCategoryId = categoryId ?? currentComplaint.category_id;
+      if (effectiveCategoryId) {
         const { data: chosenCategory } = await supabase
           .from("categories")
           .select("name")
-          .eq("id", categoryId)
+          .eq("id", effectiveCategoryId)
           .maybeSingle();
 
         if (chosenCategory?.name) {
@@ -500,19 +552,26 @@ export async function updateComplaintStatus(formData: FormData): Promise<UpdateS
         .eq("id", complaintId);
 
       if (suggErr) {
-        // Kemungkinan migrasi 003 belum dijalankan — abaikan saja
-        console.warn("[SIGAP] Update kolom saran kategori diabaikan (migrasi 003 belum dijalankan?):", suggErr.message);
+        console.warn(
+          "[SIGAP] Update kolom saran kategori diabaikan (migrasi 003 belum dijalankan?):",
+          suggErr.message
+        );
       }
-    } catch (clfErr) {
-      console.warn("[SIGAP] Gagal menghitung saran kategori server-side:", clfErr);
     }
-  })();
+  } catch (clfErr) {
+    console.warn("[SIGAP] Gagal menghitung saran kategori server-side:", clfErr);
+  }
 
   // 3. Masukkan ke complaint_status_logs
   const logNote =
-    newStatus === "ditolak"
+    statusChanged && newStatus === "ditolak"
       ? rejectionReason
-      : note || (newStatus === "selesai" ? "Penanganan selesai dikerjakan." : "Status diperbarui oleh petugas.");
+      : note ||
+        (statusChanged
+          ? newStatus === "selesai"
+            ? "Penanganan selesai dikerjakan."
+            : "Status diperbarui oleh petugas."
+          : "Kategori tiket diperbarui oleh petugas.");
 
   await supabase.from("complaint_status_logs").insert({
     complaint_id: complaintId,
@@ -522,8 +581,9 @@ export async function updateComplaintStatus(formData: FormData): Promise<UpdateS
     changed_by: staff.id,
   });
 
-  // 4. Catat notifikasi untuk pelapor jika status berubah
+  // 4. Catat & kirim notifikasi email hanya jika status benar-benar berubah
   if (
+    statusChanged &&
     currentComplaint.reporter_email &&
     (newStatus === "diproses" || newStatus === "selesai" || newStatus === "ditolak")
   ) {
