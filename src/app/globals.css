@@ -349,7 +349,7 @@
 
 @media (min-width: 1024px) {
   .filter-toolbar-grid {
-    grid-template-columns: minmax(0, 1fr) 155px 155px 165px auto;
+    grid-template-columns: minmax(0, 1fr) 155px 160px 185px auto;
   }
 }
 

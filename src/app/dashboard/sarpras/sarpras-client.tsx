@@ -354,68 +354,76 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
     <div className="min-h-screen bg-[var(--cream)] pb-12">
       {/* ── Top Bar ── */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[var(--sand)]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <LibraryLogo className="w-8 h-8 flex-shrink-0" />
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm tracking-tight text-[var(--ink)]">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <LibraryLogo className="w-7 h-7 sm:w-8 sm:h-8 flex-shrink-0" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-bold text-sm tracking-tight text-[var(--ink)] whitespace-nowrap truncate">
                   SIGAP SARPRAS
                 </span>
-                <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-[var(--teal-l)] text-[var(--teal-d)]">
+                <span className="hidden sm:inline-flex text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-[var(--teal-l)] text-[var(--teal-d)] whitespace-nowrap">
                   Admin
                 </span>
               </div>
-              <p className="text-[11px] text-[var(--ink-2)] truncate max-w-[200px] sm:max-w-xs">
+              <p className="text-[11px] text-[var(--ink-2)] truncate">
                 Perpustakaan Daerah Kabupaten Bangkalan
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-4">
-            <div className="hidden sm:block text-right pr-1">
+          <div className="flex items-center gap-1 sm:gap-3 shrink-0">
+            <div className="hidden md:block text-right pr-1">
               <p className="text-xs font-bold text-[var(--ink)] leading-tight">{staff.fullName}</p>
               <p className="text-[11px] text-[var(--ink-2)]">{staff.email}</p>
             </div>
 
             <Link
               href="/dashboard"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
+              title="Dasbor"
+              aria-label="Dasbor"
+              className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2 sm:px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-w-[40px] min-h-[44px]"
             >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
               </svg>
-              <span className="hidden sm:inline">Dasbor</span>
+              <span className="hidden sm:inline whitespace-nowrap">Dasbor</span>
             </Link>
 
             <Link
               href="/dashboard/rekapitulasi"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
+              title="Rekapitulasi"
+              aria-label="Rekapitulasi"
+              className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2 sm:px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-w-[40px] min-h-[44px]"
             >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
               </svg>
-              <span className="hidden sm:inline">Rekapitulasi</span>
+              <span className="hidden sm:inline whitespace-nowrap">Rekapitulasi</span>
             </Link>
 
             <Link
               href="/dashboard/akun"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
+              title="Kelola akun"
+              aria-label="Kelola akun"
+              className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2 sm:px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-w-[40px] min-h-[44px]"
             >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
               </svg>
-              <span className="hidden sm:inline">Kelola akun</span>
+              <span className="hidden sm:inline whitespace-nowrap">Kelola akun</span>
             </Link>
 
             <button
               onClick={() => logoutStaff()}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--danger)] hover:bg-[var(--st-tolak-bg)] px-2.5 py-1.5 rounded-[8px] transition-colors min-h-[44px] cursor-pointer"
+              title="Keluar"
+              aria-label="Keluar"
+              className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[var(--danger)] hover:bg-[var(--st-tolak-bg)] px-2 sm:px-2.5 py-1.5 rounded-[8px] transition-colors min-w-[40px] min-h-[44px] cursor-pointer"
             >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
               </svg>
-              <span className="hidden sm:inline">Keluar</span>
+              <span className="hidden sm:inline whitespace-nowrap">Keluar</span>
             </button>
           </div>
         </div>

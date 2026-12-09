@@ -197,17 +197,17 @@ export default function AkunClient({ initialData }: AkunClientProps) {
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)]">
       {/* ── HEADER ── */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[var(--line)] px-4 sm:px-8 py-3.5 transition-colors">
-        <div className="max-w-[1120px] mx-auto flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[var(--line)] px-3 sm:px-8 py-3 transition-colors">
+        <div className="max-w-[1120px] mx-auto flex items-center justify-between gap-2 sm:gap-4">
           {/* Logo & Judul Dashboard */}
-          <div className="flex items-center gap-3 min-w-0">
-            <LibraryLogo className="w-9 h-9 shrink-0" />
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <LibraryLogo className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" />
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm sm:text-base text-[var(--ink)] tracking-tight">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-bold text-sm sm:text-base text-[var(--ink)] tracking-tight whitespace-nowrap truncate">
                   SIGAP SARPRAS
                 </span>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-[6px] bg-[var(--sage-l)] text-[var(--teal-d)] border border-[var(--sage)]">
+                <span className="hidden sm:inline-flex text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-[6px] bg-[var(--sage-l)] text-[var(--teal-d)] border border-[var(--sage)] whitespace-nowrap">
                   Kelola akun
                 </span>
               </div>
@@ -218,31 +218,35 @@ export default function AkunClient({ initialData }: AkunClientProps) {
           </div>
 
           {/* Navigasi & Profil */}
-          <div className="flex items-center gap-3 sm:gap-5">
+          <div className="flex items-center gap-1 sm:gap-4 shrink-0">
             {isAdmin && (
               <Link
                 href="/dashboard/sarpras"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
+                title="Kelola sarpras"
+                aria-label="Kelola sarpras"
+                className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2 sm:px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-w-[40px] min-h-[44px]"
               >
-                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
                 </svg>
-                <span>Kelola sarpras</span>
+                <span className="hidden sm:inline whitespace-nowrap">Kelola sarpras</span>
               </Link>
             )}
 
             <Link
               href="/dashboard"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
+              title="Laporan masuk"
+              aria-label="Laporan masuk"
+              className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2 sm:px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-w-[40px] min-h-[44px]"
             >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
               </svg>
-              <span>Laporan masuk</span>
+              <span className="hidden sm:inline whitespace-nowrap">Laporan masuk</span>
             </Link>
 
-            <div className="flex items-center gap-2 sm:gap-3 pl-2 sm:pl-4 border-l border-[var(--line)]">
-              <div className="hidden sm:block text-right">
+            <div className="flex items-center gap-2 sm:gap-3 pl-1.5 sm:pl-3 border-l border-[var(--line)]">
+              <div className="hidden md:block text-right">
                 <p className="text-xs font-bold text-[var(--ink)] leading-tight flex items-center justify-end gap-1.5">
                   <span>{currentUser.fullName}</span>
                   <span
@@ -261,9 +265,14 @@ export default function AkunClient({ initialData }: AkunClientProps) {
               <form action={logoutStaff}>
                 <button
                   type="submit"
-                  className="text-xs font-bold text-[var(--teal)] hover:text-[var(--teal-d)] hover:underline cursor-pointer p-1.5 min-h-[44px] inline-flex items-center"
+                  title="Keluar"
+                  aria-label="Keluar"
+                  className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[var(--danger)] sm:text-[var(--teal)] hover:bg-[var(--st-tolak-bg)] sm:hover:bg-transparent sm:hover:text-[var(--teal-d)] sm:hover:underline cursor-pointer px-2 sm:p-1.5 rounded-[8px] min-w-[40px] min-h-[44px]"
                 >
-                  Keluar
+                  <svg className="w-4 h-4 sm:hidden shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                  </svg>
+                  <span className="hidden sm:inline whitespace-nowrap">Keluar</span>
                 </button>
               </form>
             </div>

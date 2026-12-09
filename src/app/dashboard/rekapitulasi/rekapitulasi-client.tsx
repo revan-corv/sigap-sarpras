@@ -47,42 +47,49 @@ export default function RekapitulasiClient({
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)] flex flex-col font-sans">
       {/* ── TOP BAR (DISSEMBUNYIKAN SAAT CETAK) ── */}
-      <header className="print:hidden border-b border-[var(--line)] bg-[var(--card)] px-4 sm:px-8 py-3.5 sticky top-0 z-30">
-        <div className="max-w-[1120px] mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+      <header className="print:hidden border-b border-[var(--line)] bg-[var(--card)] px-3 sm:px-8 py-3 sticky top-0 z-30">
+        <div className="max-w-[1120px] mx-auto flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
             <LibraryLogo className="w-7 h-7 shrink-0" />
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm sm:text-base text-[var(--ink)] tracking-tight">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-bold text-sm sm:text-base text-[var(--ink)] tracking-tight whitespace-nowrap truncate">
                   SIGAP SARPRAS
                 </span>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-[6px] bg-[var(--teal-l)] text-[var(--teal-d)] border border-[var(--teal)]/20">
+                <span className="hidden sm:inline-flex text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-[6px] bg-[var(--teal-l)] text-[var(--teal-d)] border border-[var(--teal)]/20 whitespace-nowrap">
                   Laporan Rekapitulasi
                 </span>
               </div>
-              <p className="text-[11px] sm:text-xs text-[var(--ink-2)]">
+              <p className="text-[11px] sm:text-xs text-[var(--ink-2)] truncate">
                 Perpustakaan Daerah Kabupaten Bangkalan
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 sm:gap-4">
+          <div className="flex items-center gap-1.5 sm:gap-4 shrink-0">
             <Link
               href="/dashboard"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[40px]"
+              title="Kembali ke dashboard"
+              aria-label="Kembali ke dashboard"
+              className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2 sm:px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-w-[40px] min-h-[44px]"
             >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
               </svg>
-              <span>Kembali ke dashboard</span>
+              <span className="hidden sm:inline whitespace-nowrap">Kembali ke dashboard</span>
             </Link>
 
             <form action={logoutStaff}>
               <button
                 type="submit"
-                className="text-xs font-bold text-[var(--teal)] hover:text-[var(--teal-d)] hover:underline cursor-pointer p-1.5 min-h-[40px] inline-flex items-center"
+                title="Keluar"
+                aria-label="Keluar"
+                className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[var(--danger)] sm:text-[var(--teal)] hover:bg-[var(--st-tolak-bg)] sm:hover:bg-transparent sm:hover:text-[var(--teal-d)] sm:hover:underline cursor-pointer px-2 sm:p-1.5 rounded-[8px] min-w-[40px] min-h-[44px]"
               >
-                Keluar
+                <svg className="w-4 h-4 sm:hidden shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                </svg>
+                <span className="hidden sm:inline whitespace-nowrap">Keluar</span>
               </button>
             </form>
           </div>

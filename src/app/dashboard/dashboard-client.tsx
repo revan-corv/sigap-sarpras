@@ -221,37 +221,38 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)] flex flex-col font-sans selection:bg-[var(--teal)] selection:text-white">
       {/* ── TOP BAR (latar --card, border-b 1px --line) ── */}
-      <header className="border-b border-[var(--line)] bg-[var(--card)] px-4 sm:px-8 py-3.5 sticky top-0 z-30">
-        <div className="max-w-[1120px] mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+      <header className="border-b border-[var(--line)] bg-[var(--card)] px-3 sm:px-8 py-3 sticky top-0 z-30">
+        <div className="max-w-[1120px] mx-auto flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
             <LibraryLogo className="w-7 h-7 shrink-0" />
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm sm:text-base text-[var(--ink)] tracking-tight">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-bold text-sm sm:text-base text-[var(--ink)] tracking-tight whitespace-nowrap truncate">
                   SIGAP SARPRAS
                 </span>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-[6px] bg-[var(--sage-l)] text-[var(--teal-d)] border border-[var(--sage)]">
+                <span className="hidden sm:inline-flex text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-[6px] bg-[var(--sage-l)] text-[var(--teal-d)] border border-[var(--sage)] whitespace-nowrap">
                   Dashboard Petugas
                 </span>
               </div>
-              <p className="text-[11px] sm:text-xs text-[var(--ink-2)]">
+              <p className="text-[11px] sm:text-xs text-[var(--ink-2)] truncate">
                 Perpustakaan Daerah Kabupaten Bangkalan
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-4 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-3 shrink-0">
             {/* Tautan kelola sarpras (khusus admin) */}
             {staff.role === "admin" && (
               <Link
                 href="/dashboard/sarpras"
                 title="Kelola sarpras"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2 sm:px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
+                aria-label="Kelola sarpras"
+                className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2 sm:px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-w-[40px] min-h-[44px]"
               >
                 <svg className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
                 </svg>
-                <span className="hidden sm:inline">Kelola sarpras</span>
+                <span className="hidden sm:inline whitespace-nowrap">Kelola sarpras</span>
               </Link>
             )}
 
@@ -259,24 +260,26 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
             <Link
               href="/dashboard/rekapitulasi"
               title="Rekapitulasi"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2 sm:px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
+              aria-label="Rekapitulasi"
+              className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2 sm:px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-w-[40px] min-h-[44px]"
             >
               <svg className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
               </svg>
-              <span className="hidden sm:inline">Rekapitulasi</span>
+              <span className="hidden sm:inline whitespace-nowrap">Rekapitulasi</span>
             </Link>
 
             {/* Tautan kelola akun petugas */}
             <Link
               href="/dashboard/akun"
               title="Kelola akun"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2 sm:px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
+              aria-label="Kelola akun"
+              className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2 sm:px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-w-[40px] min-h-[44px]"
             >
               <svg className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
               </svg>
-              <span className="hidden sm:inline">Kelola akun</span>
+              <span className="hidden sm:inline whitespace-nowrap">Kelola akun</span>
             </Link>
 
             {/* Tautan navigasi ke beranda publik */}
@@ -284,17 +287,17 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
               href="/"
               target="_blank"
               rel="noopener noreferrer"
-              className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
+              className="hidden lg:inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2.5 py-1.5 rounded-[8px] hover:bg-[var(--sage-l)] transition-colors min-h-[44px]"
             >
-              <span>Beranda publik</span>
+              <span className="whitespace-nowrap">Beranda publik</span>
               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
               </svg>
             </Link>
 
             {/* Profil Petugas & Tombol Keluar */}
-            <div className="flex items-center gap-2 sm:gap-3 pl-2 sm:pl-4 border-l border-[var(--line)]">
-              <div className="hidden sm:block text-right">
+            <div className="flex items-center gap-2 sm:gap-3 pl-1.5 sm:pl-3 border-l border-[var(--line)]">
+              <div className="hidden md:block text-right">
                 <p className="text-xs font-bold text-[var(--ink)] leading-tight flex items-center justify-end gap-1.5">
                   <span>{staff.fullName}</span>
                   <span
@@ -313,9 +316,14 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
               <form action={logoutStaff}>
                 <button
                   type="submit"
-                  className="text-xs font-bold text-[var(--teal)] hover:text-[var(--teal-d)] hover:underline cursor-pointer p-1.5 min-h-[44px] inline-flex items-center"
+                  title="Keluar"
+                  aria-label="Keluar"
+                  className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[var(--danger)] sm:text-[var(--teal)] hover:bg-[var(--st-tolak-bg)] sm:hover:bg-transparent sm:hover:text-[var(--teal-d)] sm:hover:underline cursor-pointer px-2 sm:p-1.5 rounded-[8px] min-w-[40px] min-h-[44px]"
                 >
-                  Keluar
+                  <svg className="w-4 h-4 sm:hidden shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                  </svg>
+                  <span className="hidden sm:inline whitespace-nowrap">Keluar</span>
                 </button>
               </form>
             </div>
@@ -476,98 +484,6 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                 <div className="w-full h-full bg-[var(--line)]" />
               )}
             </div>
-          </div>
-        </div>
-
-        {/* ── PANEL RINGKASAN PER KATEGORI ── */}
-        <div className="card-v3 p-4 sm:p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xs sm:text-sm font-bold text-[var(--ink)] flex items-center gap-2">
-              <svg className="w-4 h-4 text-[var(--teal)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
-              </svg>
-              <span>Ringkasan per kategori</span>
-            </h2>
-            <span className="text-[11px] text-[var(--ink-2)]">Klik kategori untuk memfilter cepat</span>
-          </div>
-
-          <div className="flex flex-wrap gap-2 pt-1">
-            {/* Chip Semua */}
-            <button
-              type="button"
-              onClick={() => {
-                setCategoryFilter("all");
-                setCurrentPage(1);
-              }}
-              className={`px-3 py-1.5 rounded-[8px] text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
-                categoryFilter === "all"
-                  ? "bg-[var(--teal)] text-white shadow-xs"
-                  : "bg-[var(--card)] hover:bg-[var(--sage-l)] text-[var(--ink)] border border-[var(--line)]"
-              }`}
-            >
-              <span>Semua</span>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-                categoryFilter === "all" ? "bg-white/20 text-white" : "bg-[var(--line)] text-[var(--ink-2)]"
-              }`}>
-                {data.complaints.length}
-              </span>
-            </button>
-
-            {/* Chip Kategori Aktif & Nonaktif yang masih memiliki tiket */}
-            {data.categories
-              .filter((cat) => cat.is_active !== false || (categoryStats.counts[cat.id] || 0) > 0)
-              .map((cat) => {
-                const count = categoryStats.counts[cat.id] || 0;
-                const isActive = categoryFilter === String(cat.id);
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => {
-                      setCategoryFilter(isActive ? "all" : String(cat.id));
-                      setCurrentPage(1);
-                    }}
-                    className={`px-3 py-1.5 rounded-[8px] text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
-                      isActive
-                        ? "bg-[var(--teal)] text-white shadow-xs"
-                        : "bg-[var(--card)] hover:bg-[var(--sage-l)] text-[var(--ink)] border border-[var(--line)]"
-                    }`}
-                  >
-                    <span>
-                      {cat.name}
-                      {cat.is_active === false ? " (nonaktif)" : ""}
-                    </span>
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-                      isActive ? "bg-white/20 text-white" : "bg-[var(--line)] text-[var(--ink-2)]"
-                    }`}>
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-
-            {/* Chip Belum Dikategorikan */}
-            {categoryStats.uncategorized > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCategoryFilter(categoryFilter === "none" ? "all" : "none");
-                  setCurrentPage(1);
-                }}
-                className={`px-3 py-1.5 rounded-[8px] text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
-                  categoryFilter === "none"
-                    ? "bg-[var(--apricot-d)] text-white shadow-xs"
-                    : "bg-[var(--st-baru-bg)]/50 hover:bg-[var(--st-baru-bg)] text-[var(--apricot-d)] border border-[var(--apricot)]"
-                }`}
-              >
-                <span>Belum dikategorikan</span>
-                <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-                  categoryFilter === "none" ? "bg-white/25 text-white" : "bg-[var(--apricot)] text-white"
-                }`}>
-                  {categoryStats.uncategorized}
-                </span>
-              </button>
-            )}
           </div>
         </div>
 
