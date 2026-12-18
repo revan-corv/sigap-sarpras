@@ -41,15 +41,17 @@ export function proxy(request: NextRequest) {
 
   const { pathname } = request.nextUrl;
 
-  // Proteksi rute dashboard
-  if (pathname.startsWith("/dashboard")) {
+  // Proteksi rute utama (wajib login) dan rute dashboard
+  if (pathname === "/" || pathname.startsWith("/dashboard")) {
     const hasSbCookie = request.cookies
       .getAll()
       .some((c) => c.name.startsWith("sb-") && c.name.includes("-auth-token") && c.value.trim().length > 0);
 
     if (!hasSbCookie) {
       const loginUrl = new URL("/login", request.url);
-      loginUrl.searchParams.set("next", pathname);
+      if (pathname !== "/") {
+        loginUrl.searchParams.set("next", pathname);
+      }
       const redirectResponse = NextResponse.redirect(loginUrl);
       redirectResponse.headers.set("Content-Security-Policy", cspHeader);
       return redirectResponse;

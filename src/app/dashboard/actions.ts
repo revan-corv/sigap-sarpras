@@ -4,7 +4,8 @@ import { createServiceClient } from "@/lib/supabase";
 import { getStaffSession } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { randomUUID } from "crypto";
-import { isValidStatusTransition, detectImageType, IMAGE_EXT } from "@/lib/validation";
+import { isValidStatusTransition, detectImageType, IMAGE_EXT, handlerNameSchema } from "@/lib/validation";
+import type { SarprasType } from "@/lib/supabase";
 import { sendEmailNotification } from "@/lib/email";
 import { getTop2Suggestions, isSuggestionHit } from "@/lib/classifier/server";
 
@@ -31,6 +32,8 @@ export type DashboardComplaintItem = {
   resolved_at: string | null;
   location_id: number;
   category_id: number | null;
+  sarpras_type: SarprasType;
+  handler_name: string | null;
   location_name: string;
   location_floor: string | null;
   category_name: string | null;
@@ -42,7 +45,7 @@ export type ComplaintDetail = DashboardComplaintItem & {
   photos: {
     id: number;
     photo_path: string;
-    photo_type: "bukti_awal" | "bukti_selesai";
+    photo_type: "bukti_awal" | "bukti_proses" | "bukti_selesai";
     signed_url: string | null;
     uploaded_at: string;
   }[];
@@ -80,7 +83,7 @@ export async function getDashboardData(): Promise<DashboardData> {
     let from = 0;
 
     while (true) {
-      const { data: batch, error } = await supabase
+      const res = await supabase
         .from("complaints")
         .select(
           `
@@ -98,6 +101,8 @@ export async function getDashboardData(): Promise<DashboardData> {
           resolved_at,
           location_id,
           category_id,
+          sarpras_type,
+          handler_name,
           locations ( name, floor ),
           categories ( name ),
           complaint_photos ( photo_path, photo_type )
@@ -105,6 +110,39 @@ export async function getDashboardData(): Promise<DashboardData> {
         )
         .order("created_at", { ascending: false })
         .range(from, from + PAGE_SIZE - 1);
+
+      let batch: unknown[] | null = res.data;
+      let error = res.error;
+
+      if (error && error.code === "42703") {
+        const fb = await supabase
+          .from("complaints")
+          .select(
+            `
+            id,
+            ticket_code,
+            reporter_name,
+            reporter_contact,
+            reporter_email,
+            reporter_area,
+            description,
+            status,
+            rejection_reason,
+            created_at,
+            updated_at,
+            resolved_at,
+            location_id,
+            category_id,
+            locations ( name, floor ),
+            categories ( name ),
+            complaint_photos ( photo_path, photo_type )
+          `
+          )
+          .order("created_at", { ascending: false })
+          .range(from, from + PAGE_SIZE - 1);
+        batch = fb.data;
+        error = fb.error;
+      }
 
       if (error) {
         console.error("[SIGAP] Gagal mengambil daftar complaints:", error.message);
@@ -174,6 +212,8 @@ export async function getDashboardData(): Promise<DashboardData> {
     resolved_at: string | null;
     location_id: number;
     category_id: number | null;
+    sarpras_type?: string | null;
+    handler_name?: string | null;
     locations: { name: string; floor: string | null } | null;
     categories: { name: string } | null;
     complaint_photos: Array<{ photo_type: string; photo_path: string }> | null;
@@ -204,6 +244,8 @@ export async function getDashboardData(): Promise<DashboardData> {
       resolved_at: c.resolved_at,
       location_id: c.location_id,
       category_id: c.category_id,
+      sarpras_type: c.sarpras_type === "prasarana" ? "prasarana" : "sarana",
+      handler_name: c.handler_name ?? null,
       location_name: loc?.name ?? "Lokasi belum ditentukan",
       location_floor: loc?.floor ?? null,
       category_name: cat?.name ?? null,
@@ -231,35 +273,62 @@ export async function getComplaintDetail(complaintId: number): Promise<Complaint
 
   const supabase = createServiceClient();
 
-  const [
-    { data: c, error: cErr },
-    { data: photosData },
-    { data: logsData },
-  ] = await Promise.all([
-    supabase
-      .from("complaints")
-      .select(
+  const [complaintRes, { data: photosData }, { data: logsData }] = await Promise.all([
+    (async () => {
+      const primary = await supabase
+        .from("complaints")
+        .select(
+          `
+          id,
+          ticket_code,
+          reporter_name,
+          reporter_contact,
+          reporter_email,
+          reporter_area,
+          description,
+          status,
+          rejection_reason,
+          created_at,
+          updated_at,
+          resolved_at,
+          location_id,
+          category_id,
+          sarpras_type,
+          handler_name,
+          locations ( name, floor ),
+          categories ( name )
         `
-        id,
-        ticket_code,
-        reporter_name,
-        reporter_contact,
-        reporter_email,
-        reporter_area,
-        description,
-        status,
-        rejection_reason,
-        created_at,
-        updated_at,
-        resolved_at,
-        location_id,
-        category_id,
-        locations ( name, floor ),
-        categories ( name )
-      `
-      )
-      .eq("id", complaintId)
-      .single(),
+        )
+        .eq("id", complaintId)
+        .single();
+      if (primary.error && primary.error.code === "42703") {
+        return supabase
+          .from("complaints")
+          .select(
+            `
+            id,
+            ticket_code,
+            reporter_name,
+            reporter_contact,
+            reporter_email,
+            reporter_area,
+            description,
+            status,
+            rejection_reason,
+            created_at,
+            updated_at,
+            resolved_at,
+            location_id,
+            category_id,
+            locations ( name, floor ),
+            categories ( name )
+          `
+          )
+          .eq("id", complaintId)
+          .single();
+      }
+      return primary;
+    })(),
     supabase
       .from("complaint_photos")
       .select("id, photo_path, photo_type, uploaded_at")
@@ -271,6 +340,28 @@ export async function getComplaintDetail(complaintId: number): Promise<Complaint
       .eq("complaint_id", complaintId)
       .order("changed_at", { ascending: false }),
   ]);
+
+  const c = complaintRes.data as (Record<string, unknown> & {
+    id: number;
+    ticket_code: string;
+    reporter_name: string;
+    reporter_contact: string;
+    reporter_email: string;
+    reporter_area: string;
+    description: string;
+    status: "baru" | "diproses" | "selesai" | "ditolak";
+    rejection_reason: string | null;
+    created_at: string;
+    updated_at: string;
+    resolved_at: string | null;
+    location_id: number;
+    category_id: number | null;
+    sarpras_type?: string | null;
+    handler_name?: string | null;
+    locations: unknown;
+    categories: unknown;
+  }) | null;
+  const cErr = complaintRes.error;
 
   if (cErr || !c) return null;
 
@@ -289,7 +380,7 @@ export async function getComplaintDetail(complaintId: number): Promise<Complaint
       return {
         id: p.id,
         photo_path: p.photo_path,
-        photo_type: p.photo_type as "bukti_awal" | "bukti_selesai",
+        photo_type: p.photo_type as "bukti_awal" | "bukti_proses" | "bukti_selesai",
         signed_url: signedUrl,
         uploaded_at: p.uploaded_at,
       };
@@ -349,6 +440,8 @@ export async function getComplaintDetail(complaintId: number): Promise<Complaint
     resolved_at: c.resolved_at,
     location_id: c.location_id,
     category_id: c.category_id,
+    sarpras_type: c.sarpras_type === "prasarana" ? "prasarana" : "sarana",
+    handler_name: c.handler_name ?? null,
     location_name: loc?.name ?? "Tidak diketahui",
     location_floor: loc?.floor ?? null,
     category_name: cat?.name ?? null,
@@ -363,8 +456,66 @@ export type UpdateStatusResult =
   | { success: true }
   | { success: false; error: string };
 
+async function uploadComplaintEvidencePhoto(
+  supabase: ReturnType<typeof createServiceClient>,
+  complaintId: number,
+  file: File,
+  photoType: "bukti_proses" | "bukti_selesai",
+  label: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const MAX_BYTES = 3 * 1024 * 1024;
+  if (file.size > MAX_BYTES) {
+    return { ok: false, error: `Ukuran ${label} terlalu besar. Maksimal 3 MB.` };
+  }
+
+  const arrayBuffer = await file.arrayBuffer();
+  const buffer = Buffer.from(arrayBuffer);
+  const imageType = detectImageType(buffer);
+
+  if (!imageType) {
+    return {
+      ok: false,
+      error: `Format ${label} tidak didukung. Unggah file JPEG, PNG, atau WEBP yang valid.`,
+    };
+  }
+
+  const ext = IMAGE_EXT[imageType];
+  const fileName = `${complaintId}/${randomUUID()}.${ext}`;
+  const { error: uploadErr } = await supabase.storage
+    .from("bukti")
+    .upload(fileName, buffer, {
+      contentType: `image/${ext === "jpg" ? "jpeg" : ext}`,
+      upsert: true,
+    });
+
+  if (uploadErr) {
+    console.error(`[SIGAP] Gagal upload ${label}:`, uploadErr.message);
+    return { ok: false, error: `Gagal mengunggah ${label}. Silakan coba lagi.` };
+  }
+
+  const { error: dbErr } = await supabase.from("complaint_photos").insert({
+    complaint_id: complaintId,
+    photo_path: fileName,
+    photo_type: photoType,
+  });
+
+  if (dbErr) {
+    await supabase.storage.from("bukti").remove([fileName]).catch(() => undefined);
+    console.error(`[SIGAP] Gagal simpan metadata ${label}:`, dbErr.message);
+    if (dbErr.code === "23514" && photoType === "bukti_proses") {
+      return {
+        ok: false,
+        error: "Database belum mendukung foto proses perbaikan. Jalankan migrasi 006 terlebih dahulu.",
+      };
+    }
+    return { ok: false, error: `Gagal menyimpan ${label}. Silakan coba lagi.` };
+  }
+
+  return { ok: true };
+}
+
 /**
- * Server Action: Update status pengaduan, kategori, dan upload foto penyelesaian
+ * Server Action: Update status pengaduan, kategori, nama petugas penangan, dan upload foto proses/selesai
  */
 export async function updateComplaintStatus(formData: FormData): Promise<UpdateStatusResult> {
   const staff = await getStaffSession();
@@ -377,8 +528,12 @@ export async function updateComplaintStatus(formData: FormData): Promise<UpdateS
   const categoryIdRaw = formData.get("categoryId");
   const hasCategoryInput = categoryIdRaw !== null && String(categoryIdRaw).trim() !== "";
   const categoryId = hasCategoryInput ? Number(categoryIdRaw) : null;
+  const handlerName = String(formData.get("handlerName") || "").trim();
   const note = String(formData.get("note") || "").trim();
   const rejectionReason = String(formData.get("rejectionReason") || "").trim();
+  const photoProsesFiles = (formData.getAll("photoProses") as File[]).filter(
+    (f) => f && f.size > 0
+  );
   const photoSelesai = formData.get("photoSelesai") as File | null;
 
   if (!Number.isInteger(complaintId) || complaintId <= 0 || !newStatus) {
@@ -393,6 +548,30 @@ export async function updateComplaintStatus(formData: FormData): Promise<UpdateS
   const VALID_STATUSES = ["baru", "diproses", "selesai", "ditolak"] as const;
   if (!VALID_STATUSES.includes(newStatus as (typeof VALID_STATUSES)[number])) {
     return { success: false, error: "Nilai status tidak valid." };
+  }
+
+  if (newStatus === "diproses") {
+    if (!handlerName) {
+      return {
+        success: false,
+        error: "Nama petugas yang menangani pembenahan wajib diisi saat memproses laporan.",
+      };
+    }
+    const parsedHandler = handlerNameSchema.safeParse(handlerName);
+    if (!parsedHandler.success) {
+      return {
+        success: false,
+        error: parsedHandler.error.issues[0]?.message ?? "Nama petugas tidak valid.",
+      };
+    }
+  } else if (handlerName) {
+    const parsedHandler = handlerNameSchema.safeParse(handlerName);
+    if (!parsedHandler.success) {
+      return {
+        success: false,
+        error: parsedHandler.error.issues[0]?.message ?? "Nama petugas tidak valid.",
+      };
+    }
   }
 
   if (newStatus === "ditolak" && !rejectionReason) {
@@ -412,12 +591,35 @@ export async function updateComplaintStatus(formData: FormData): Promise<UpdateS
     }
   }
 
-  // Ambil complaint saat ini (hanya kolom yang pasti ada di schema awal)
-  const { data: currentComplaint, error: fetchErr } = await supabase
+  // Ambil complaint saat ini (dengan fallback bila kolom handler_name belum dimigrasi)
+  let currentComplaint: {
+    id: number;
+    ticket_code: string;
+    status: string;
+    category_id: number | null;
+    reporter_email: string;
+    handler_name?: string | null;
+  } | null = null;
+  let fetchErr: { message: string; code?: string } | null = null;
+
+  const primaryFetch = await supabase
     .from("complaints")
-    .select("id, ticket_code, status, category_id, reporter_email")
+    .select("id, ticket_code, status, category_id, reporter_email, handler_name")
     .eq("id", complaintId)
     .single();
+
+  if (primaryFetch.error && primaryFetch.error.code === "42703") {
+    const fbFetch = await supabase
+      .from("complaints")
+      .select("id, ticket_code, status, category_id, reporter_email")
+      .eq("id", complaintId)
+      .single();
+    currentComplaint = fbFetch.data;
+    fetchErr = fbFetch.error;
+  } else {
+    currentComplaint = primaryFetch.data;
+    fetchErr = primaryFetch.error;
+  }
 
   if (fetchErr || !currentComplaint) {
     return { success: false, error: "Tiket pengaduan tidak ditemukan." };
@@ -427,11 +629,19 @@ export async function updateComplaintStatus(formData: FormData): Promise<UpdateS
   const statusChanged = statusBefore !== newStatus;
   const categoryChanged =
     categoryId !== null && categoryId !== currentComplaint.category_id;
+  const handlerChanged = Boolean(
+    handlerName && handlerName !== (currentComplaint.handler_name ?? "")
+  );
+  const hasProcessPhotos = photoProsesFiles.length > 0 && newStatus === "diproses";
+  const hasFinishPhoto = Boolean(photoSelesai && photoSelesai.size > 0 && newStatus === "selesai");
 
   // ── Validasi transisi status & perubahan ──
   if (!statusChanged) {
-    if (!categoryChanged && !note) {
-      return { success: false, error: "Tidak ada perubahan status, kategori, atau catatan." };
+    if (!categoryChanged && !note && !handlerChanged && !hasProcessPhotos && !hasFinishPhoto) {
+      return {
+        success: false,
+        error: "Tidak ada perubahan status, kategori, petugas, foto, atau catatan.",
+      };
     }
   } else if (!isValidStatusTransition(statusBefore, newStatus)) {
     return {
@@ -440,46 +650,40 @@ export async function updateComplaintStatus(formData: FormData): Promise<UpdateS
     };
   }
 
-  // 1. Upload foto bukti selesai (nama file UUID acak)
-  if (statusChanged && photoSelesai && photoSelesai.size > 0 && newStatus === "selesai") {
-    const MAX_BYTES = 3 * 1024 * 1024;
-    if (photoSelesai.size > MAX_BYTES) {
-      return { success: false, error: "Ukuran foto bukti selesai terlalu besar. Maksimal 3 MB." };
+  // 1a. Upload foto proses perbaikan (saat status diproses, boleh lebih dari 1 foto)
+  if (hasProcessPhotos) {
+    if (photoProsesFiles.length > 5) {
+      return { success: false, error: "Maksimal 5 foto proses perbaikan per simpan." };
     }
-
-    const arrayBuffer = await photoSelesai.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-    const imageType = detectImageType(buffer);
-
-    if (!imageType) {
-      return {
-        success: false,
-        error: "Format foto bukti selesai tidak didukung. Unggah file JPEG, PNG, atau WEBP yang valid.",
-      };
-    }
-
-    const ext = IMAGE_EXT[imageType];
-    const fileName = `${complaintId}/${randomUUID()}.${ext}`;
-    const { error: uploadErr } = await supabase.storage
-      .from("bukti")
-      .upload(fileName, buffer, {
-        contentType: `image/${ext === "jpg" ? "jpeg" : ext}`,
-        upsert: true,
-      });
-
-    if (uploadErr) {
-      console.error("[SIGAP] Gagal upload bukti selesai:", uploadErr.message);
-      return { success: false, error: "Gagal mengunggah foto bukti selesai. Silakan coba lagi." };
-    } else {
-      await supabase.from("complaint_photos").insert({
-        complaint_id: complaintId,
-        photo_path: fileName,
-        photo_type: "bukti_selesai",
-      });
+    for (const file of photoProsesFiles) {
+      const uploadRes = await uploadComplaintEvidencePhoto(
+        supabase,
+        complaintId,
+        file,
+        "bukti_proses",
+        "foto proses perbaikan"
+      );
+      if (!uploadRes.ok) {
+        return { success: false, error: uploadRes.error };
+      }
     }
   }
 
-  // 2. Perbarui tabel complaints — payload utama (hanya kolom yang PASTI ada sejak schema awal)
+  // 1b. Upload foto bukti selesai
+  if (statusChanged && hasFinishPhoto && photoSelesai) {
+    const uploadRes = await uploadComplaintEvidencePhoto(
+      supabase,
+      complaintId,
+      photoSelesai,
+      "bukti_selesai",
+      "foto bukti selesai"
+    );
+    if (!uploadRes.ok) {
+      return { success: false, error: uploadRes.error };
+    }
+  }
+
+  // 2. Perbarui tabel complaints — payload utama
   const coreUpdatePayload: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
   };
@@ -500,11 +704,24 @@ export async function updateComplaintStatus(formData: FormData): Promise<UpdateS
     coreUpdatePayload.category_id = categoryId;
   }
 
-  // Update utama — tidak menyertakan kolom saran agar tidak gagal jika migrasi 003 belum dijalankan
-  const { error: updateErr } = await supabase
+  if (handlerName) {
+    coreUpdatePayload.handler_name = handlerName;
+  }
+
+  let { error: updateErr } = await supabase
     .from("complaints")
     .update(coreUpdatePayload)
     .eq("id", complaintId);
+
+  if (updateErr && updateErr.code === "42703" && "handler_name" in coreUpdatePayload) {
+    const fallbackPayload = { ...coreUpdatePayload };
+    delete fallbackPayload.handler_name;
+    const retry = await supabase
+      .from("complaints")
+      .update(fallbackPayload)
+      .eq("id", complaintId);
+    updateErr = retry.error;
+  }
 
   if (updateErr) {
     console.error("[SIGAP] Error updating complaint:", updateErr.message);
@@ -563,15 +780,26 @@ export async function updateComplaintStatus(formData: FormData): Promise<UpdateS
   }
 
   // 3. Masukkan ke complaint_status_logs
-  const logNote =
+  const baseLogNote =
     statusChanged && newStatus === "ditolak"
       ? rejectionReason
       : note ||
         (statusChanged
           ? newStatus === "selesai"
             ? "Penanganan selesai dikerjakan."
+            : newStatus === "diproses"
+            ? "Laporan mulai diproses."
             : "Status diperbarui oleh petugas."
+          : hasProcessPhotos
+          ? `Menambahkan ${photoProsesFiles.length} foto proses perbaikan.`
+          : handlerChanged
+          ? "Petugas penangan pembenahan diperbarui."
           : "Kategori tiket diperbarui oleh petugas.");
+
+  const logNote =
+    handlerName && newStatus !== "ditolak"
+      ? `${baseLogNote} (Petugas penangan: ${handlerName})`
+      : baseLogNote;
 
   await supabase.from("complaint_status_logs").insert({
     complaint_id: complaintId,

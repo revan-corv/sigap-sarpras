@@ -26,10 +26,13 @@ export type Database_Location = {
   is_active: boolean;
 };
 
+export type SarprasType = "sarana" | "prasarana";
+
 export type Database_Category = {
   id: number;
   name: string;
   is_active: boolean;
+  sarpras_type?: SarprasType | "both";
 };
 
 export type TicketStatus = "baru" | "diproses" | "selesai" | "ditolak";
@@ -41,6 +44,8 @@ export type Database_Complaint = {
   reporter_area: string;
   location_id: number;
   category_id: number | null;
+  sarpras_type?: SarprasType;
+  handler_name?: string | null;
   description: string;
   status: TicketStatus;
   rejection_reason: string | null;

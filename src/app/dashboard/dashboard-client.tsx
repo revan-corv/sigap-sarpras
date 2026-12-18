@@ -24,6 +24,7 @@ interface DashboardClientProps {
 export default function DashboardClient({ staff, initialData }: DashboardClientProps) {
   const [data, setData] = useState<DashboardData>(initialData);
   const [searchTerm, setSearchTerm] = useState("");
+  const [sarprasFilter, setSarprasFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [locationFilter, setLocationFilter] = useState<string>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
@@ -53,12 +54,22 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
   // newStatus diinisialisasi ke status tiket SAAT INI saat modal dibuka
   const [newStatus, setNewStatus] = useState<"baru" | "diproses" | "selesai" | "ditolak">("baru");
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
+  const [handlerName, setHandlerName] = useState("");
   const [note, setNote] = useState("");
   const [rejectionReason, setRejectionReason] = useState("");
+  const [processPhotos, setProcessPhotos] = useState<File[]>([]);
+  const processPhotoInputRef = useRef<HTMLInputElement>(null);
   const [finishPhoto, setFinishPhoto] = useState<File | null>(null);
   const finishPhotoInputRef = useRef<HTMLInputElement>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
+
+  const handleClearProcessPhotos = () => {
+    setProcessPhotos([]);
+    if (processPhotoInputRef.current) {
+      processPhotoInputRef.current.value = "";
+    }
+  };
 
   const handleClearFinishPhoto = () => {
     setFinishPhoto(null);
@@ -96,8 +107,10 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
         item.reporter_name.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q) ||
         item.location_name.toLowerCase().includes(q) ||
+        (item.handler_name && item.handler_name.toLowerCase().includes(q)) ||
         (item.category_name && item.category_name.toLowerCase().includes(q));
 
+      const matchSarpras = sarprasFilter === "all" || item.sarpras_type === sarprasFilter;
       const matchStatus = statusFilter === "all" || item.status === statusFilter;
       const matchLocation =
         locationFilter === "all" || String(item.location_id) === locationFilter;
@@ -107,9 +120,9 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
           ? item.category_id === null
           : String(item.category_id) === categoryFilter);
 
-      return matchSearch && matchStatus && matchLocation && matchCategory;
+      return matchSearch && matchSarpras && matchStatus && matchLocation && matchCategory;
     });
-  }, [data.complaints, searchTerm, statusFilter, locationFilter, categoryFilter]);
+  }, [data.complaints, searchTerm, sarprasFilter, statusFilter, locationFilter, categoryFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredComplaints.length / ITEMS_PER_PAGE));
   const safeCurrentPage = Math.min(currentPage, totalPages);
@@ -130,8 +143,10 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
     // Inisialisasi newStatus dengan status tiket saat ini agar tidak mengubah status secara tidak sengaja
     setNewStatus(complaint.status);
     setSelectedCategoryId(complaint.category_id);
+    setHandlerName(complaint.handler_name || "");
     setNote("");
     setRejectionReason(complaint.rejection_reason || "");
+    handleClearProcessPhotos();
     handleClearFinishPhoto();
 
     try {
@@ -140,6 +155,9 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
       setDetailData(detail);
       if (detail?.category_id) {
         setSelectedCategoryId(detail.category_id);
+      }
+      if (detail?.handler_name !== undefined) {
+        setHandlerName(detail.handler_name || "");
       }
       // Perbarui status awal setelah data detail dimuat
       if (detail?.status) {
@@ -160,6 +178,8 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
     setDetailData(null);
     setFormError(null);
     setFormSuccess(null);
+    setHandlerName("");
+    handleClearProcessPhotos();
     handleClearFinishPhoto();
   };
 
@@ -175,6 +195,11 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
 
     const targetStatus = directStatus || newStatus;
 
+    if (targetStatus === "diproses" && !handlerName.trim()) {
+      setFormError("Nama petugas yang menangani pembenahan wajib diisi saat memproses laporan.");
+      return;
+    }
+
     if (targetStatus === "ditolak" && !rejectionReason.trim()) {
       setFormError("Alasan penolakan wajib dicantumkan jika tiket ditolak.");
       return;
@@ -187,9 +212,15 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
       if (selectedCategoryId) {
         fd.set("categoryId", String(selectedCategoryId));
       }
+      if (handlerName.trim()) {
+        fd.set("handlerName", handlerName.trim());
+      }
       if (note) fd.set("note", note);
       if (targetStatus === "ditolak" && rejectionReason) {
         fd.set("rejectionReason", rejectionReason);
+      }
+      if (targetStatus === "diproses" && processPhotos.length > 0) {
+        processPhotos.forEach((f) => fd.append("photoProses", f));
       }
       if (targetStatus === "selesai" && finishPhoto) {
         fd.set("photoSelesai", finishPhoto);
@@ -199,7 +230,9 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
       if (!res.success) {
         setFormError(res.error);
       } else {
-        setFormSuccess("Status berhasil diperbarui!");
+        setFormSuccess("Perubahan berhasil disimpan!");
+        setNote("");
+        handleClearProcessPhotos();
         handleClearFinishPhoto();
         const [freshDetail, freshData] = await Promise.all([
           getComplaintDetail(detailData.id),
@@ -504,7 +537,23 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
               />
             </div>
 
-            {/* 2. Select Status */}
+            {/* 2. Select Jenis (Sarana / Prasarana) */}
+            <div className="filter-col-status">
+              <select
+                value={sarprasFilter}
+                onChange={(e) => {
+                  setSarprasFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="filter-control cursor-pointer"
+              >
+                <option value="all">Semua jenis</option>
+                <option value="sarana">Sarana</option>
+                <option value="prasarana">Prasarana</option>
+              </select>
+            </div>
+
+            {/* 3. Select Status */}
             <div className="filter-col-status">
               <select
                 value={statusFilter}
@@ -593,11 +642,12 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
               </button>
 
               {/* Reset Filter Link */}
-              {(statusFilter !== "all" || locationFilter !== "all" || categoryFilter !== "all" || searchTerm) && (
+              {(sarprasFilter !== "all" || statusFilter !== "all" || locationFilter !== "all" || categoryFilter !== "all" || searchTerm) && (
                 <div className="flex justify-end md:justify-start">
                   <button
                     type="button"
                     onClick={() => {
+                      setSarprasFilter("all");
                       setStatusFilter("all");
                       setLocationFilter("all");
                       setCategoryFilter("all");
@@ -657,9 +707,14 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                         >
                           {/* Kode Tiket (Courier Prime) */}
                           <td className="px-4 py-3.5 whitespace-nowrap">
-                            <span className="font-mono font-bold text-[var(--teal-d)] text-sm">
-                              {item.ticket_code}
-                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono font-bold text-[var(--teal-d)] text-sm">
+                                {item.ticket_code}
+                              </span>
+                              <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--sage-l)] text-[var(--ink-2)]">
+                                {item.sarpras_type === "prasarana" ? "Prasarana" : "Sarana"}
+                              </span>
+                            </div>
                             <p className="text-[11px] text-[var(--ink-2)] mt-0.5">{dateFormatted} WIB</p>
                           </td>
 
@@ -691,6 +746,11 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                             <p className="line-clamp-2 text-xs text-[var(--ink)]">
                               {item.description}
                             </p>
+                            {item.handler_name && (
+                              <p className="text-[11px] text-[var(--teal-d)] font-semibold mt-0.5">
+                                Penangan: {item.handler_name}
+                              </p>
+                            )}
                           </td>
 
                           {/* Status */}
@@ -761,9 +821,14 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                     className="card-v3 p-4 space-y-2.5 cursor-pointer bg-white"
                   >
                     <div className="flex items-center justify-between gap-2 border-b border-[#E1E8DF] pb-2">
-                      <span className="font-mono font-bold text-[var(--teal-d)] text-sm">
-                        {item.ticket_code}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono font-bold text-[var(--teal-d)] text-sm">
+                          {item.ticket_code}
+                        </span>
+                        <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--sage-l)] text-[var(--ink-2)]">
+                          {item.sarpras_type === "prasarana" ? "Prasarana" : "Sarana"}
+                        </span>
+                      </div>
                       {item.status === "baru" && (
                         <span className="status-badge status-badge-baru text-[11px]">Baru</span>
                       )}
@@ -908,6 +973,11 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                     {detailData ? detailData.ticket_code : "Memuat..."}
                   </span>
                   {detailData && (
+                    <span className="text-xs font-bold uppercase px-2.5 py-1 rounded-[6px] bg-[var(--teal-l)] text-[var(--teal-d)] border border-[var(--teal)]/20">
+                      {detailData.sarpras_type === "prasarana" ? "Prasarana" : "Sarana"}
+                    </span>
+                  )}
+                  {detailData && (
                     <span
                       className={`status-badge ${
                         detailData.status === "baru"
@@ -968,13 +1038,26 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                   <div className="space-y-5">
                     {/* Keluhan & Lokasi */}
                     <div className="border border-[var(--line)] rounded-[12px] p-4 bg-white space-y-3">
-                      <div>
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--ink-2)] block mb-1">
-                          Lokasi Fasilitas
-                        </span>
-                        <p className="font-semibold text-[var(--ink)] text-sm">
-                          {detailData.location_name} {detailData.location_floor ? `(${detailData.location_floor})` : ""}
-                        </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--ink-2)] block mb-1">
+                            Lokasi Fasilitas
+                          </span>
+                          <p className="font-semibold text-[var(--ink)] text-sm">
+                            {detailData.location_name} {detailData.location_floor ? `(${detailData.location_floor})` : ""}
+                          </p>
+                        </div>
+
+                        <div>
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--ink-2)] block mb-1">
+                            Petugas Penangan Pembenahan
+                          </span>
+                          <p className="font-semibold text-[var(--ink)] text-sm">
+                            {detailData.handler_name || (
+                              <span className="text-[var(--ink-2)] font-normal italic">Belum ditetapkan</span>
+                            )}
+                          </p>
+                        </div>
                       </div>
 
                       <div>
@@ -999,12 +1082,29 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
                           {detailData.photos.map((p) => {
                             const isVideo = /\.(mp4|mov)$/i.test(p.photo_path);
+                            const photoLabel =
+                              p.photo_type === "bukti_proses"
+                                ? "Proses Perbaikan"
+                                : p.photo_type === "bukti_selesai"
+                                ? "Bukti Selesai"
+                                : "Bukti Awal";
 
                             return (
                               <div
                                 key={p.id}
                                 className="rounded-[8px] overflow-hidden border border-[var(--line)] bg-[var(--bg)] aspect-video relative flex items-center justify-center"
                               >
+                                <span
+                                  className={`absolute top-1.5 left-1.5 z-10 text-[10px] font-bold px-2 py-0.5 rounded shadow-sm ${
+                                    p.photo_type === "bukti_selesai"
+                                      ? "bg-[var(--st-selesai-bg)] text-[var(--st-selesai-fg)]"
+                                      : p.photo_type === "bukti_proses"
+                                      ? "bg-[var(--st-proses-bg)] text-[var(--st-proses-fg)]"
+                                      : "bg-white/90 text-[var(--ink)]"
+                                  }`}
+                                >
+                                  {photoLabel}
+                                </span>
                                 {p.signed_url ? (
                                   isVideo ? (
                                     <video
@@ -1017,7 +1117,7 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                                     // eslint-disable-next-line @next/next/no-img-element
                                     <img
                                       src={p.signed_url}
-                                      alt={p.photo_type}
+                                      alt={photoLabel}
                                       className="w-full h-full object-cover cursor-pointer hover:opacity-90 transition-opacity"
                                       onClick={() => p.signed_url && setPreviewImageUrl(p.signed_url)}
                                     />
@@ -1198,6 +1298,95 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                         </select>
                       </div>
 
+                      {/* Nama Petugas yang Menangani (Wajib saat Diproses) */}
+                      {(newStatus === "diproses" || newStatus === "selesai") && (
+                        <div>
+                          <label htmlFor="handler-name-input" className="field-label text-xs">
+                            Nama petugas yang menangani pembenahan{" "}
+                            {newStatus === "diproses" && (
+                              <span className="text-[var(--danger)]">*</span>
+                            )}
+                          </label>
+                          <input
+                            id="handler-name-input"
+                            type="text"
+                            value={handlerName}
+                            onChange={(e) => setHandlerName(e.target.value)}
+                            placeholder="Ketik nama petugas / teknisi..."
+                            required={newStatus === "diproses"}
+                            className="field-input py-2 text-xs"
+                          />
+                          {newStatus === "diproses" && (
+                            <p className="text-[11px] text-[var(--ink-2)] mt-1">
+                              Wajib diisi sebelum memproses laporan.
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Foto Proses Perbaikan jika status diproses */}
+                      {newStatus === "diproses" && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <label className="field-label text-xs text-[var(--teal-d)] m-0">
+                              Unggah Foto Proses Perbaikan (Opsional)
+                            </label>
+                            {processPhotos.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={handleClearProcessPhotos}
+                                className="text-xs text-[var(--danger)] hover:underline font-bold cursor-pointer"
+                              >
+                                Hapus semua
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            ref={processPhotoInputRef}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            multiple
+                            onChange={(e) => {
+                              const files = Array.from(e.target.files || []);
+                              if (files.length > 0) {
+                                setProcessPhotos((prev) => [...prev, ...files].slice(0, 5));
+                              }
+                            }}
+                            className="field-input text-xs"
+                          />
+                          <p className="text-[11px] text-[var(--ink-2)]">
+                            JPG/PNG/WEBP maks 3 MB per foto (maks 5 foto).
+                          </p>
+                          {processPhotos.length > 0 && (
+                            <div className="space-y-1">
+                              {processPhotos.map((file, idx) => (
+                                <div
+                                  key={`${file.name}-${idx}`}
+                                  className="flex items-center justify-between p-2 rounded-[8px] bg-[var(--sage-l)]/60 border border-[var(--teal)]/30 text-xs"
+                                >
+                                  <span className="font-semibold text-[var(--ink)] truncate pr-2">
+                                    {file.name}{" "}
+                                    <span className="font-normal text-[var(--ink-2)]">
+                                      ({(file.size / 1024).toFixed(0)} KB)
+                                    </span>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setProcessPhotos((prev) => prev.filter((_, i) => i !== idx))
+                                    }
+                                    className="text-[var(--danger)] font-bold cursor-pointer shrink-0 px-1"
+                                    aria-label="Hapus foto proses"
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       {/* Alasan Penolakan jika ditolak */}
                       {newStatus === "ditolak" && (
                         <div>
@@ -1293,6 +1482,9 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
                         const hasChanges =
                           newStatus !== detailData.status ||
                           (selectedCategoryId !== null && selectedCategoryId !== detailData.category_id) ||
+                          handlerName.trim() !== (detailData.handler_name ?? "") ||
+                          (newStatus === "diproses" && processPhotos.length > 0) ||
+                          (newStatus === "selesai" && finishPhoto !== null) ||
                           note.trim().length > 0;
                         const canReject =
                           VALID_STATUS_TRANSITIONS[detailData.status]?.includes("ditolak") ?? false;
@@ -1355,7 +1547,17 @@ export default function DashboardClient({ staff, initialData }: DashboardClientP
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 border-t border-[var(--line)] bg-white flex justify-end shrink-0">
+            <div className="p-4 border-t border-[var(--line)] bg-white flex flex-wrap items-center justify-between gap-2 shrink-0">
+              {detailData ? (
+                <Link
+                  href={`/dashboard/rekapitulasi?mode=item&id=${detailData.id}`}
+                  className="btn-ghost py-2 px-4 text-xs min-h-[40px]"
+                >
+                  Cetak Rekapitulasi Item
+                </Link>
+              ) : (
+                <span />
+              )}
               <button
                 type="button"
                 onClick={handleCloseDetail}

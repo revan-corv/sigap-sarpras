@@ -7,6 +7,7 @@ import {
   getFormOptions,
   submitComplaint,
   trackTicket,
+  getMyTickets,
 } from "./actions";
 import type {
   FormOptions,
@@ -14,6 +15,8 @@ import type {
   SubmitResult,
   TrackResult,
 } from "./actions";
+import { logoutStaff, type AuthenticatedUser } from "@/lib/auth";
+import type { SarprasType } from "@/lib/supabase";
 import {
   LibraryLogo,
   BookshelfIllustration,
@@ -25,20 +28,30 @@ import { LocationRadioChips } from "@/components/location-chips";
 
 type TicketStatus = "baru" | "diproses" | "selesai" | "ditolak";
 
-export default function HomeClient({ nonce }: { nonce?: string }) {
+export default function HomeClient({
+  nonce,
+  currentUser,
+}: {
+  nonce?: string;
+  currentUser: AuthenticatedUser;
+}) {
   const [activeTab, setActiveTab] = useState<"lapor" | "lacak">("lapor");
 
   // Opsi form dari database
   const [formOptions, setFormOptions] = useState<FormOptions>({ locations: [], categories: [] });
   const [optionsLoading, setOptionsLoading] = useState(true);
 
-  // Form State - Tidak ada pilihan awal yang otomatis terpilih; pengguna harus memilih
+  // Pilihan Sarana vs Prasarana (wajib dipilih oleh user setelah login)
+  const [sarprasType, setSarprasType] = useState<SarprasType | null>(null);
+
+  // Form State - Pre-fill dari akun user yang login
   const [locationId, setLocationId] = useState<number>(0);
-  const [reporterArea, setReporterArea] = useState("Kecamatan Bangkalan");
-  const [reporterName, setReporterName] = useState("");
-  const [reporterContact, setReporterContact] = useState("");
-  const [reporterEmail, setReporterEmail] = useState("");
+  const [reporterArea, setReporterArea] = useState(currentUser.area || "Kecamatan Bangkalan");
+  const [reporterName, setReporterName] = useState(currentUser.fullName || "");
+  const [reporterContact, setReporterContact] = useState(currentUser.phone || "");
+  const [reporterEmail, setReporterEmail] = useState(currentUser.email || "");
   const [description, setDescription] = useState("");
+  const [myTickets, setMyTickets] = useState<PublicTicketView[]>([]);
 
   // Multi-media state (maks 5 file: foto / video)
   const [selectedMedia, setSelectedMedia] = useState<File[]>([]);
@@ -89,11 +102,16 @@ export default function HomeClient({ nonce }: { nonce?: string }) {
         setOptionsLoading(false);
       })
       .catch(() => setOptionsLoading(false));
+
+    getMyTickets()
+      .then((list) => setMyTickets(list))
+      .catch(() => undefined);
   }, []);
 
   // Submit State
   const [isSubmitting, startSubmit] = useTransition();
   const [submittedTicket, setSubmittedTicket] = useState<string | null>(null);
+  const [submittedSarprasType, setSubmittedSarprasType] = useState<SarprasType>("sarana");
   const [submittedLocationName, setSubmittedLocationName] = useState<string>("");
   const [submitMediaWarning, setSubmitMediaWarning] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -174,6 +192,10 @@ export default function HomeClient({ nonce }: { nonce?: string }) {
   const handleSubmitReport = (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
+    if (!sarprasType) {
+      setSubmitError("Pilih jenis pengaduan terlebih dahulu: Sarana atau Prasarana.");
+      return;
+    }
     if (!locationId) {
       setSubmitError("Pilih lokasi fasilitas terlebih dahulu.");
       return;
@@ -195,6 +217,7 @@ export default function HomeClient({ nonce }: { nonce?: string }) {
 
     startSubmit(async () => {
       const fd = new FormData();
+      fd.append("sarprasType", sarprasType);
       fd.append("reporterName", reporterName.trim());
       fd.append("reporterArea", reporterArea);
       fd.append("reporterContact", reporterContact.trim());
@@ -212,8 +235,10 @@ export default function HomeClient({ nonce }: { nonce?: string }) {
       const result: SubmitResult = await submitComplaint(fd);
       if (result.success) {
         setSubmittedTicket(result.ticketCode);
+        setSubmittedSarprasType(sarprasType);
         setSubmittedLocationName(locName);
         setSubmitMediaWarning(result.mediaWarning ?? null);
+        getMyTickets().then((list) => setMyTickets(list)).catch(() => undefined);
         (window as unknown as { grecaptcha?: { reset?: () => void } })?.grecaptcha?.reset?.();
       } else {
         setSubmitError(result.error);
@@ -243,10 +268,11 @@ export default function HomeClient({ nonce }: { nonce?: string }) {
     setSubmittedLocationName("");
     setSubmitMediaWarning(null);
     setSubmitError(null);
-    setReporterName("");
-    setReporterArea("Kecamatan Bangkalan");
-    setReporterContact("");
-    setReporterEmail("");
+    setSarprasType(null);
+    setReporterName(currentUser.fullName || "");
+    setReporterArea(currentUser.area || "Kecamatan Bangkalan");
+    setReporterContact(currentUser.phone || "");
+    setReporterEmail(currentUser.email || "");
     setDescription("");
     setLocationId(0);
     // Revoke semua URL preview sebelum reset
@@ -279,13 +305,30 @@ export default function HomeClient({ nonce }: { nonce?: string }) {
             </div>
           </div>
 
-          <Link
-            href="/login"
-            className="btn-ghost text-xs sm:text-sm py-2 px-3.5 sm:px-4"
-          >
-            <span className="hidden sm:inline">Login petugas</span>
-            <span className="sm:hidden">Login</span>
-          </Link>
+          <div className="flex items-center gap-2 sm:gap-3">
+            <div className="hidden md:flex flex-col items-end text-right">
+              <span className="text-xs font-bold text-[var(--ink)]">{currentUser.fullName}</span>
+              <span className="text-[11px] text-[var(--ink-2)]">{currentUser.email}</span>
+            </div>
+
+            {(currentUser.accountType === "admin" || currentUser.accountType === "petugas") && (
+              <Link
+                href="/dashboard"
+                className="btn-ghost text-xs sm:text-sm py-2 px-3"
+              >
+                Dashboard
+              </Link>
+            )}
+
+            <form action={logoutStaff}>
+              <button
+                type="submit"
+                className="btn-ghost text-xs sm:text-sm py-2 px-3 text-[var(--danger)] cursor-pointer"
+              >
+                Keluar
+              </button>
+            </form>
+          </div>
         </div>
       </header>
 
@@ -405,6 +448,12 @@ export default function HomeClient({ nonce }: { nonce?: string }) {
                     {/* Ringkasan Laporan */}
                     <div className="max-w-md mx-auto border border-[var(--line)] rounded-[10px] bg-white p-4 space-y-2 text-xs sm:text-sm">
                       <div className="flex justify-between items-center">
+                        <span className="text-[var(--ink-2)]">Jenis pengaduan:</span>
+                        <span className="font-bold text-[var(--teal-d)] uppercase text-xs px-2 py-0.5 rounded bg-[var(--teal-l)] border border-[var(--teal)]/20">
+                          {submittedSarprasType === "prasarana" ? "Prasarana" : "Sarana"}
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-center">
                         <span className="text-[var(--ink-2)]">Lokasi:</span>
                         <span className="font-semibold text-[var(--ink)] text-right">
                           {submittedLocationName}
@@ -469,7 +518,103 @@ export default function HomeClient({ nonce }: { nonce?: string }) {
                       </div>
                     )}
 
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-10">
+                    {/* ── PILIHAN SARANA vs PRASARANA ── */}
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="field-label m-0">
+                          1. Pilih Jenis Pengaduan <span className="text-[var(--danger)]">*</span>
+                        </label>
+                        {sarprasType && (
+                          <button
+                            type="button"
+                            onClick={() => setSarprasType(null)}
+                            className="text-xs font-semibold text-[var(--teal)] hover:underline cursor-pointer"
+                          >
+                            Ubah pilihan
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <button
+                          type="button"
+                          onClick={() => setSarprasType("sarana")}
+                          className={`text-left p-4 rounded-[12px] border-2 transition-all cursor-pointer ${
+                            sarprasType === "sarana"
+                              ? "border-[var(--teal)] bg-[var(--teal-l)]/70 shadow-sm"
+                              : "border-[var(--line)] bg-white hover:border-[var(--teal)]/50"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <span className="font-bold text-sm sm:text-base text-[var(--ink)]">
+                              Sarana
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                                sarprasType === "sarana"
+                                  ? "bg-[var(--teal)] text-white"
+                                  : "bg-[var(--sage-l)] text-[var(--ink-2)]"
+                              }`}
+                            >
+                              {sarprasType === "sarana" ? "Dipilih" : "Pilih"}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[var(--ink-2)] leading-relaxed">
+                            Peralatan &amp; perlengkapan operasional (AC, meja &amp; kursi, komputer, WiFi, lampu/penerangan, rak buku).
+                          </p>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setSarprasType("prasarana")}
+                          className={`text-left p-4 rounded-[12px] border-2 transition-all cursor-pointer ${
+                            sarprasType === "prasarana"
+                              ? "border-[var(--teal)] bg-[var(--teal-l)]/70 shadow-sm"
+                              : "border-[var(--line)] bg-white hover:border-[var(--teal)]/50"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <span className="font-bold text-sm sm:text-base text-[var(--ink)]">
+                              Prasarana
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                                sarprasType === "prasarana"
+                                  ? "bg-[var(--teal)] text-white"
+                                  : "bg-[var(--sage-l)] text-[var(--ink-2)]"
+                              }`}
+                            >
+                              {sarprasType === "prasarana" ? "Dipilih" : "Pilih"}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[var(--ink-2)] leading-relaxed">
+                            Fasilitas fisik, ruangan &amp; bangunan (toilet/saluran air, atap/dinding, lantai, pintu, area parkir).
+                          </p>
+                        </button>
+                      </div>
+
+                      {sarprasType && (
+                        <div className="text-xs text-[var(--ink-2)] bg-[var(--sage-l)]/40 border border-[var(--line)] rounded-[8px] px-3 py-2 flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-[var(--teal-d)]">
+                            Fokus {sarprasType === "sarana" ? "Sarana" : "Prasarana"}:
+                          </span>
+                          <span>
+                            {formOptions.categories
+                              .filter(
+                                (c) =>
+                                  !c.sarpras_type ||
+                                  c.sarpras_type === "both" ||
+                                  c.sarpras_type === sarprasType
+                              )
+                              .map((c) => c.name)
+                              .join(", ") || "Semua kategori terkait"}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {sarprasType ? (
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-10 pt-2 border-t border-[var(--line)]">
                       {/* Kolom Kiri: Lokasi & Deskripsi Kerusakan */}
                       <div className="space-y-6">
                         {optionsLoading ? (
@@ -496,7 +641,11 @@ export default function HomeClient({ nonce }: { nonce?: string }) {
                             rows={6}
                             value={description}
                             onChange={(e) => setDescription(e.target.value)}
-                            placeholder="Jelaskan sarana atau fasilitas yang rusak secara singkat dan jelas..."
+                            placeholder={
+                              sarprasType === "prasarana"
+                                ? "Jelaskan kondisi prasarana/bangunan yang rusak (mis. toilet bocor, atap rembes, lantai retak)..."
+                                : "Jelaskan kondisi sarana/peralatan yang rusak (mis. AC mati, kursi goyang, komputer/WiFi error)..."
+                            }
                             className="field-input resize-y"
                           />
                           <p className="text-xs text-[var(--ink-2)] mt-1.5">
@@ -711,6 +860,12 @@ export default function HomeClient({ nonce }: { nonce?: string }) {
                         </div>
                       </div>
                     </div>
+                    ) : (
+                      <div className="p-6 rounded-[10px] border border-dashed border-[var(--line)] bg-[var(--sage-l)]/20 text-center text-xs sm:text-sm text-[var(--ink-2)]">
+                        Silakan pilih <strong className="text-[var(--ink)]">Sarana</strong> atau{" "}
+                        <strong className="text-[var(--ink)]">Prasarana</strong> di atas untuk mengisi formulir pengaduan.
+                      </div>
+                    )}
                   </form>
                 )}
               </div>
@@ -803,12 +958,30 @@ export default function HomeClient({ nonce }: { nonce?: string }) {
 
                         {/* Detail Ringkas */}
                         <div className="border border-[var(--line)] rounded-[10px] bg-white p-4 space-y-2 text-xs sm:text-sm">
+                          {searchedTicket.sarprasType && (
+                            <div className="flex justify-between items-center py-1 border-b border-[var(--line)]/60">
+                              <span className="text-[var(--ink-2)]">Jenis pengaduan:</span>
+                              <span className="font-bold text-[var(--teal-d)] uppercase text-xs px-2 py-0.5 rounded bg-[var(--teal-l)]">
+                                {searchedTicket.sarprasType === "prasarana" ? "Prasarana" : "Sarana"}
+                              </span>
+                            </div>
+                          )}
+
                           <div className="flex justify-between items-center py-1 border-b border-[var(--line)]/60">
                             <span className="text-[var(--ink-2)]">Lokasi fasilitas:</span>
                             <span className="font-semibold text-[var(--ink)] text-right">
                               {searchedTicket.location}
                             </span>
                           </div>
+
+                          {searchedTicket.handlerName && (
+                            <div className="flex justify-between items-center py-1 border-b border-[var(--line)]/60">
+                              <span className="text-[var(--ink-2)]">Petugas penangan:</span>
+                              <span className="font-semibold text-[var(--ink)] text-right">
+                                {searchedTicket.handlerName}
+                              </span>
+                            </div>
+                          )}
 
                           <div className="flex justify-between items-center py-1 border-b border-[var(--line)]/60">
                             <span className="text-[var(--ink-2)]">Waktu dilaporkan:</span>
@@ -842,6 +1015,43 @@ export default function HomeClient({ nonce }: { nonce?: string }) {
                         </p>
                       </div>
                     )}
+                  </div>
+                )}
+
+                {/* Riwayat Laporan Milik User yang Login */}
+                {myTickets.length > 0 && (
+                  <div className="pt-6 border-t border-[var(--line)] space-y-3">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-2)]">
+                      Laporan Saya ({myTickets.length})
+                    </h3>
+                    <div className="space-y-2">
+                      {myTickets.map((t) => (
+                        <button
+                          key={t.ticketCode}
+                          type="button"
+                          onClick={() => {
+                            setTrackingCode(t.ticketCode);
+                            handleSearchTicket(t.ticketCode);
+                          }}
+                          className="w-full text-left p-3 rounded-[10px] border border-[var(--line)] bg-white hover:border-[var(--teal)] transition-colors flex flex-wrap items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-xs font-bold text-[var(--teal-d)]">
+                                {t.ticketCode}
+                              </span>
+                              <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--sage-l)] text-[var(--ink-2)]">
+                                {t.sarprasType === "prasarana" ? "Prasarana" : "Sarana"}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[var(--ink-2)]">{t.location}</p>
+                          </div>
+                          <span className="text-[11px] font-bold uppercase text-[var(--ink)]">
+                            {t.status}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>

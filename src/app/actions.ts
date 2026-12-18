@@ -12,8 +12,10 @@ import { createHash, randomBytes, randomUUID } from "crypto";
 import { createServiceClient } from "../lib/supabase";
 import { headers } from "next/headers";
 import { verifyRecaptcha } from "../lib/recaptcha";
+import { getAuthenticatedUser } from "../lib/auth";
 import {
   submitComplaintSchema,
+  sarprasTypeSchema,
   detectImageType,
   IMAGE_EXT,
   detectMediaType,
@@ -25,6 +27,7 @@ import type {
   Database_Location,
   Database_Category,
   Database_Complaint,
+  SarprasType,
 } from "../lib/supabase";
 
 // ─────────────────────────────────────────
@@ -125,7 +128,7 @@ export async function getFormOptions(): Promise<FormOptions> {
 
   const catQuery = supabase
     .from("categories")
-    .select("id,name,is_active")
+    .select("id,name,is_active,sarpras_type")
     .eq("is_active", true)
     .order("sort_order", { ascending: true })
     .order("id", { ascending: true });
@@ -139,11 +142,11 @@ export async function getFormOptions(): Promise<FormOptions> {
     locations = fb.data;
   }
 
-  let categories = catRes.data;
+  let categories: Database_Category[] | null = catRes.data as Database_Category[] | null;
   if (catRes.error && catRes.error.code === "42703") {
-    // Fallback jika belum migrasi 004
+    // Fallback jika belum migrasi 004 / 006
     const fb = await supabase.from("categories").select("id,name,is_active").eq("is_active", true).order("id");
-    categories = fb.data;
+    categories = fb.data as Database_Category[] | null;
   }
 
   return {
@@ -160,6 +163,14 @@ export type SubmitResult =
   | { success: false; error: string };
 
 export async function submitComplaint(formData: FormData): Promise<SubmitResult> {
+  const authUser = await getAuthenticatedUser();
+  if (!authUser) {
+    return {
+      success: false,
+      error: "Anda harus login terlebih dahulu sebelum mengirim laporan.",
+    };
+  }
+
   // ── Honeypot: jika field _hp terisi, tolak diam-diam ──
   const honeypot = String(formData.get("_hp") || "");
   if (honeypot.length > 0) {
@@ -174,8 +185,19 @@ export async function submitComplaint(formData: FormData): Promise<SubmitResult>
     return { success: false, error: recaptchaResult.error };
   }
 
+  // ── Validasi jenis Sarana / Prasarana ──
+  const rawSarprasType = String(formData.get("sarprasType") || "").trim().toLowerCase();
+  const parsedType = sarprasTypeSchema.safeParse(rawSarprasType);
+  if (!parsedType.success) {
+    return {
+      success: false,
+      error: "Silakan pilih jenis pengaduan terlebih dahulu: Sarana atau Prasarana.",
+    };
+  }
+
   // ── Validasi input dengan Zod ──
   const raw = {
+    sarprasType: parsedType.data,
     reporterName: String(formData.get("reporterName") || "").trim(),
     reporterArea: String(formData.get("reporterArea") || "").trim(),
     reporterContact: String(formData.get("reporterContact") || "").trim(),
@@ -190,7 +212,7 @@ export async function submitComplaint(formData: FormData): Promise<SubmitResult>
     return { success: false, error: firstError?.message ?? "Input tidak valid." };
   }
 
-  const { reporterName, reporterArea, reporterContact, reporterEmail, locationId, description } =
+  const { sarprasType, reporterName, reporterArea, reporterContact, reporterEmail, locationId, description } =
     parsed.data;
 
   const supabase = createServiceClient();
@@ -334,7 +356,7 @@ export async function submitComplaint(formData: FormData): Promise<SubmitResult>
   let insertError: { message: string; code?: string } | null = null;
 
   for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await supabase
+    let res = await supabase
       .from("complaints")
       .insert({
         ticket_code: ticketCode,
@@ -346,9 +368,30 @@ export async function submitComplaint(formData: FormData): Promise<SubmitResult>
         description,
         status: "baru",
         submitter_ip_hash: ipHash,
+        sarpras_type: sarprasType,
+        user_id: authUser.id,
       })
       .select("id")
       .single();
+
+    if (res.error && res.error.code === "42703") {
+      // Fallback jika kolom migrasi 006 belum dijalankan
+      res = await supabase
+        .from("complaints")
+        .insert({
+          ticket_code: ticketCode,
+          reporter_name: reporterName,
+          reporter_area: reporterArea,
+          reporter_contact: reporterContact,
+          reporter_email: reporterEmail,
+          location_id: locationId,
+          description,
+          status: "baru",
+          submitter_ip_hash: ipHash,
+        })
+        .select("id")
+        .single();
+    }
 
     complaint = res.data;
     insertError = res.error;
@@ -429,13 +472,37 @@ export type TrackResult = { found: true; ticket: PublicTicketView } | { found: f
 export type PublicTicketView = {
   ticketCode: string;
   status: Database_Complaint["status"];
+  sarprasType?: SarprasType;
+  handlerName?: string | null;
   location: string;
   createdAt: string;
   updatedAt: string;
   rejectionReason: string | null;
 };
 
+function formatWibDateTime(iso: string): string {
+  try {
+    return (
+      new Intl.DateTimeFormat("id-ID", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Asia/Jakarta",
+      }).format(new Date(iso)) + " WIB"
+    );
+  } catch {
+    return iso;
+  }
+}
+
 export async function trackTicket(ticketCode: string): Promise<TrackResult> {
+  const authUser = await getAuthenticatedUser();
+  if (!authUser) {
+    return { found: false };
+  }
+
   const code = (ticketCode || "").trim().toUpperCase();
 
   // Kembalikan respons identik untuk format salah dan tidak ditemukan
@@ -481,51 +548,95 @@ export async function trackTicket(ticketCode: string): Promise<TrackResult> {
   }
 
   const supabase = createServiceClient();
-  const { data, error } = await supabase
+  let rowData: Record<string, unknown> | null = null;
+
+  const res = await supabase
     .from("complaints")
     .select(
-      `ticket_code, status, rejection_reason, created_at, updated_at,
+      `ticket_code, status, sarpras_type, handler_name, rejection_reason, created_at, updated_at,
        locations ( name, floor )`
     )
     .eq("ticket_code", code)
     .maybeSingle();
 
-  // Kembalikan respons identik untuk "tidak ada" agar tidak membantu enumerasi
-  if (error || !data) return { found: false };
+  if (res.error && res.error.code === "42703") {
+    const fb = await supabase
+      .from("complaints")
+      .select(
+        `ticket_code, status, rejection_reason, created_at, updated_at,
+         locations ( name, floor )`
+      )
+      .eq("ticket_code", code)
+      .maybeSingle();
+    rowData = fb.data as Record<string, unknown> | null;
+  } else if (!res.error) {
+    rowData = res.data as Record<string, unknown> | null;
+  }
 
-  const loc = (data.locations as unknown) as { name: string; floor: string | null } | null;
+  // Kembalikan respons identik untuk "tidak ada" agar tidak membantu enumerasi
+  if (!rowData) return { found: false };
+
+  const loc = (rowData.locations as unknown) as { name: string; floor: string | null } | null;
   const locationLabel = loc
     ? loc.floor
       ? `${loc.name} (${loc.floor})`
       : loc.name
     : "Tidak diketahui";
 
-  const formatDate = (iso: string) => {
-    try {
-      return (
-        new Intl.DateTimeFormat("id-ID", {
-          day: "numeric",
-          month: "long",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-          timeZone: "Asia/Jakarta",
-        }).format(new Date(iso)) + " WIB"
-      );
-    } catch {
-      return iso;
-    }
-  };
-
   return {
     found: true,
     ticket: {
-      ticketCode: data.ticket_code,
-      status: data.status as Database_Complaint["status"],
+      ticketCode: String(rowData.ticket_code),
+      status: rowData.status as Database_Complaint["status"],
+      sarprasType:
+        rowData.sarpras_type === "prasarana" ? "prasarana" : "sarana",
+      handlerName:
+        typeof rowData.handler_name === "string" ? rowData.handler_name : null,
       location: locationLabel,
-      createdAt: formatDate(data.created_at),
-      updatedAt: formatDate(data.updated_at),
-      rejectionReason: data.rejection_reason ?? null,
+      createdAt: formatWibDateTime(String(rowData.created_at)),
+      updatedAt: formatWibDateTime(String(rowData.updated_at)),
+      rejectionReason:
+        typeof rowData.rejection_reason === "string" ? rowData.rejection_reason : null,
     },
   };
+}
+
+export async function getMyTickets(): Promise<PublicTicketView[]> {
+  const authUser = await getAuthenticatedUser();
+  if (!authUser) return [];
+
+  const supabase = createServiceClient();
+  const res = await supabase
+    .from("complaints")
+    .select(
+      `ticket_code, status, sarpras_type, handler_name, rejection_reason, created_at, updated_at,
+       locations ( name, floor )`
+    )
+    .eq("user_id", authUser.id)
+    .order("created_at", { ascending: false })
+    .limit(20);
+
+  if (res.error || !res.data) {
+    return [];
+  }
+
+  return res.data.map((row) => {
+    const loc = (row.locations as unknown) as { name: string; floor: string | null } | null;
+    const locationLabel = loc
+      ? loc.floor
+        ? `${loc.name} (${loc.floor})`
+        : loc.name
+      : "Tidak diketahui";
+
+    return {
+      ticketCode: row.ticket_code,
+      status: row.status as Database_Complaint["status"],
+      sarprasType: row.sarpras_type === "prasarana" ? "prasarana" : "sarana",
+      handlerName: row.handler_name ?? null,
+      location: locationLabel,
+      createdAt: formatWibDateTime(row.created_at),
+      updatedAt: formatWibDateTime(row.updated_at),
+      rejectionReason: row.rejection_reason ?? null,
+    };
+  });
 }

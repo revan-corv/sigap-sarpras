@@ -6,16 +6,35 @@ import RekapitulasiClient from "./rekapitulasi-client";
 export const metadata = {
   title: "Laporan Rekapitulasi Berkala | SIGAP SARPRAS Bangkalan",
   description:
-    "Laporan rekapitulasi berkala pengaduan dan perbaikan sarana prasarana untuk pimpinan Perpustakaan Daerah Kabupaten Bangkalan",
+    "Laporan rekapitulasi berkala dan per item pengaduan dan perbaikan sarana prasarana untuk pimpinan Perpustakaan Daerah Kabupaten Bangkalan",
 };
 
-export default async function RekapitulasiPage() {
+export default async function RekapitulasiPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ mode?: string; id?: string }>;
+}) {
   const staff = await getStaffSession();
   if (!staff) {
     redirect("/login");
   }
 
-  const initialData = await getRekapitulasiData();
+  const [initialData, params] = await Promise.all([
+    getRekapitulasiData(),
+    searchParams,
+  ]);
 
-  return <RekapitulasiClient initialData={initialData} staff={staff} />;
+  const initialMode = params.mode === "item" ? "item" : "periode";
+  const parsedId = params.id ? Number(params.id) : null;
+  const initialItemId =
+    parsedId && Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
+
+  return (
+    <RekapitulasiClient
+      initialData={initialData}
+      staff={staff}
+      initialMode={initialMode}
+      initialItemId={initialItemId}
+    />
+  );
 }

@@ -79,22 +79,27 @@ export type RekapitulasiStats = {
   avgDurationHours: string;
   perCategory: Record<string, number>;
   perLocation: Record<string, number>;
+  perSarprasType: { sarana: number; prasarana: number };
 };
 
 /**
- * Hitung ringkasan KPI dan distribusi kategori/lokasi untuk laporan rekapitulasi.
+ * Hitung ringkasan KPI dan distribusi kategori/lokasi/jenis sarpras untuk laporan rekapitulasi.
  */
 export function computeRekapitulasiStats(
-  filteredList: Pick<
-    RekapitulasiItem,
-    "status" | "category_name" | "location_name" | "created_at" | "resolved_at"
-  >[]
+  filteredList: Array<
+    Pick<
+      RekapitulasiItem,
+      "status" | "category_name" | "location_name" | "created_at" | "resolved_at"
+    > & { sarpras_type?: "sarana" | "prasarana" }
+  >
 ): RekapitulasiStats {
   const total = filteredList.length;
   let baru = 0;
   let diproses = 0;
   let selesai = 0;
   let ditolak = 0;
+  let sarana = 0;
+  let prasarana = 0;
 
   let totalDurationMs = 0;
   let resolvedWithDurationCount = 0;
@@ -107,6 +112,9 @@ export function computeRekapitulasiStats(
     else if (c.status === "diproses") diproses++;
     else if (c.status === "selesai") selesai++;
     else if (c.status === "ditolak") ditolak++;
+
+    if (c.sarpras_type === "prasarana") prasarana++;
+    else sarana++;
 
     if (c.status === "selesai" && c.resolved_at) {
       const start = new Date(c.created_at).getTime();
@@ -140,6 +148,7 @@ export function computeRekapitulasiStats(
     avgDurationHours,
     perCategory,
     perLocation,
+    perSarprasType: { sarana, prasarana },
   };
 }
 

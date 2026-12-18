@@ -1,7 +1,8 @@
 "use server";
 
-import { createServiceClient } from "@/lib/supabase";
+import { createServiceClient, type SarprasType } from "@/lib/supabase";
 import { getStaffSession } from "@/lib/auth";
+import { getComplaintDetail, type ComplaintDetail } from "../actions";
 
 export type RekapitulasiItem = {
   id: number;
@@ -11,10 +12,13 @@ export type RekapitulasiItem = {
   location_name: string;
   location_floor: string | null;
   category_name: string | null;
+  sarpras_type: SarprasType;
+  handler_name: string | null;
   description: string;
   status: "baru" | "diproses" | "selesai" | "ditolak";
   rejection_reason: string | null;
   created_at: string;
+  updated_at: string;
   resolved_at: string | null;
 };
 
@@ -35,7 +39,7 @@ export async function getRekapitulasiData(): Promise<RekapitulasiData> {
   let from = 0;
 
   while (true) {
-    const { data: batch, error } = await supabase
+    const res = await supabase
       .from("complaints")
       .select(
         `
@@ -46,7 +50,10 @@ export async function getRekapitulasiData(): Promise<RekapitulasiData> {
         description,
         status,
         rejection_reason,
+        sarpras_type,
+        handler_name,
         created_at,
+        updated_at,
         resolved_at,
         locations ( name, floor ),
         categories ( name )
@@ -54,6 +61,34 @@ export async function getRekapitulasiData(): Promise<RekapitulasiData> {
       )
       .order("created_at", { ascending: false })
       .range(from, from + PAGE_SIZE - 1);
+
+    let batch: unknown[] | null = res.data;
+    let error = res.error;
+
+    if (error && error.code === "42703") {
+      const fb = await supabase
+        .from("complaints")
+        .select(
+          `
+          id,
+          ticket_code,
+          reporter_name,
+          reporter_area,
+          description,
+          status,
+          rejection_reason,
+          created_at,
+          updated_at,
+          resolved_at,
+          locations ( name, floor ),
+          categories ( name )
+        `
+        )
+        .order("created_at", { ascending: false })
+        .range(from, from + PAGE_SIZE - 1);
+      batch = fb.data;
+      error = fb.error;
+    }
 
     if (error) {
       console.error("[SIGAP] Gagal mengambil data rekapitulasi:", error.message);
@@ -74,7 +109,10 @@ export async function getRekapitulasiData(): Promise<RekapitulasiData> {
       description: string;
       status: "baru" | "diproses" | "selesai" | "ditolak";
       rejection_reason: string | null;
+      sarpras_type?: string | null;
+      handler_name?: string | null;
       created_at: string;
+      updated_at: string;
       resolved_at: string | null;
       locations: { name: string; floor: string | null } | null;
       categories: { name: string } | null;
@@ -87,14 +125,23 @@ export async function getRekapitulasiData(): Promise<RekapitulasiData> {
     location_name: c.locations?.name ?? "Tidak diketahui",
     location_floor: c.locations?.floor ?? null,
     category_name: c.categories?.name ?? null,
+    sarpras_type: c.sarpras_type === "prasarana" ? "prasarana" : "sarana",
+    handler_name: c.handler_name ?? null,
     description: c.description,
     status: c.status,
     rejection_reason: c.rejection_reason,
     created_at: c.created_at,
+    updated_at: c.updated_at,
     resolved_at: c.resolved_at,
   }));
 
   return {
     complaints,
   };
+}
+
+export async function getRekapitulasiItemDetail(
+  complaintId: number
+): Promise<ComplaintDetail | null> {
+  return getComplaintDetail(complaintId);
 }

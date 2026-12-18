@@ -6,10 +6,16 @@
 
 import { z } from "zod";
 
+export const SARPRAS_TYPES = ["sarana", "prasarana"] as const;
+export const sarprasTypeSchema = z.enum(SARPRAS_TYPES, {
+  message: "Jenis pengaduan harus berupa Sarana atau Prasarana",
+});
+
 // ─────────────────────────────────────────
 // Zod Schema: Submit Complaint
 // ─────────────────────────────────────────
 export const submitComplaintSchema = z.object({
+  sarprasType: sarprasTypeSchema.optional().default("sarana"),
   reporterName: z
     .string()
     .min(2, "Nama minimal 2 karakter")
@@ -243,6 +249,40 @@ export function isValidTicketCodeFormat(code: string): boolean {
     /^SGP-\d{6}-\d{4}$/.test(code)
   );
 }
+
+export const handlerNameSchema = z
+  .string()
+  .trim()
+  .min(2, "Nama petugas minimal 2 karakter")
+  .max(100, "Nama petugas maksimal 100 karakter");
+
+export const userPasswordSchema = z
+  .string()
+  .min(8, "Kata sandi minimal 8 karakter")
+  .regex(/[a-zA-Z]/, "Kata sandi harus mengandung huruf")
+  .regex(/[0-9]/, "Kata sandi harus mengandung angka");
+
+export const registerUserSchema = z.object({
+  fullName: z
+    .string()
+    .trim()
+    .min(2, "Nama lengkap minimal 2 karakter")
+    .max(100, "Nama lengkap maksimal 100 karakter"),
+  email: staffEmailSchema,
+  phone: z
+    .string()
+    .trim()
+    .regex(
+      /^[\d\s+\-]{8,20}$/,
+      "Nomor HP tidak valid (8–20 karakter, boleh digit, +, -, spasi)"
+    ),
+  area: z
+    .string()
+    .trim()
+    .min(2, "Wilayah minimal 2 karakter")
+    .max(100, "Wilayah maksimal 100 karakter"),
+  password: userPasswordSchema,
+});
 
 /** Escape karakter wildcard SQL ILIKE (%, _, \) agar pencarian literal aman. */
 export function escapeIlikePattern(value: string): string {
