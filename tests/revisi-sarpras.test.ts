@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   sarprasTypeSchema,
+  sarprasMasterTypeSchema,
+  locationSchema,
+  categorySchema,
   submitComplaintSchema,
   registerUserSchema,
   handlerNameSchema,
@@ -88,5 +91,29 @@ describe("Revisi Dosen — Validasi Sarana/Prasarana, Registrasi User, & Petugas
 
     expect(stats.perSarprasType.sarana).toBe(1);
     expect(stats.perSarprasType.prasarana).toBe(1);
+  });
+
+  it("locationSchema & categorySchema mendukung sarprasMasterType (sarana/prasarana/both)", () => {
+    expect(sarprasMasterTypeSchema.safeParse("both").success).toBe(true);
+    expect(sarprasMasterTypeSchema.safeParse("invalid").success).toBe(false);
+
+    const locRes = locationSchema.safeParse({
+      name: "Tempat Parkir",
+      floor: "Luar gedung",
+      sarprasType: "prasarana",
+    });
+    expect(locRes.success).toBe(true);
+    if (locRes.success) {
+      expect(locRes.data.sarprasType).toBe("prasarana");
+    }
+
+    const catRes = categorySchema.safeParse({
+      name: "Tangga",
+      sarprasType: "prasarana",
+    });
+    expect(catRes.success).toBe(true);
+    if (catRes.success) {
+      expect(catRes.data.sarprasType).toBe("prasarana");
+    }
   });
 });

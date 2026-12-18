@@ -538,7 +538,10 @@ export default function HomeClient({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <button
                           type="button"
-                          onClick={() => setSarprasType("sarana")}
+                          onClick={() => {
+                            setSarprasType("sarana");
+                            setLocationId(0);
+                          }}
                           className={`text-left p-4 rounded-[12px] border-2 transition-all cursor-pointer ${
                             sarprasType === "sarana"
                               ? "border-[var(--teal)] bg-[var(--teal-l)]/70 shadow-sm"
@@ -566,7 +569,10 @@ export default function HomeClient({
 
                         <button
                           type="button"
-                          onClick={() => setSarprasType("prasarana")}
+                          onClick={() => {
+                            setSarprasType("prasarana");
+                            setLocationId(0);
+                          }}
                           className={`text-left p-4 rounded-[12px] border-2 transition-all cursor-pointer ${
                             sarprasType === "prasarana"
                               ? "border-[var(--teal)] bg-[var(--teal-l)]/70 shadow-sm"
@@ -624,7 +630,12 @@ export default function HomeClient({
                           </div>
                         ) : (
                           <LocationRadioChips
-                            locations={formOptions.locations}
+                            locations={formOptions.locations.filter(
+                              (loc) =>
+                                !loc.sarpras_type ||
+                                loc.sarpras_type === "both" ||
+                                loc.sarpras_type === sarprasType
+                            )}
                             value={locationId}
                             onChange={(id) => setLocationId(id)}
                             required

@@ -1,6 +1,6 @@
 "use server";
 
-import { createServiceClient } from "@/lib/supabase";
+import { createServiceClient, type SarprasMasterType } from "@/lib/supabase";
 import { requireAdmin } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { locationSchema, categorySchema, escapeIlikePattern } from "@/lib/validation";
@@ -10,6 +10,7 @@ export type LocationItem = {
   name: string;
   floor: string | null;
   is_active: boolean;
+  sarpras_type: SarprasMasterType;
   created_at: string;
   complaint_count: number;
   sort_order: number;
@@ -19,6 +20,7 @@ export type CategoryItem = {
   id: number;
   name: string;
   is_active: boolean;
+  sarpras_type: SarprasMasterType;
   created_at: string;
   complaint_count: number;
   sort_order: number;
@@ -41,13 +43,13 @@ export async function getSarprasData(): Promise<SarprasData> {
   await requireAdmin();
   const supabase = createServiceClient();
 
-  // Query lokasi dengan sort_order (dengan fallback jika kolom belum ada)
-  let locData: Array<{ id: number; name: string; floor: string | null; is_active: boolean; created_at: string; sort_order?: number }> | null = null;
+  // Query lokasi dengan sort_order & sarpras_type (dengan fallback jika kolom belum ada)
+  let locData: Array<{ id: number; name: string; floor: string | null; is_active: boolean; sarpras_type?: string | null; created_at: string; sort_order?: number }> | null = null;
   let locErr: { message: string; code?: string } | null = null;
 
   const locRes = await supabase
     .from("locations")
-    .select("id, name, floor, is_active, created_at, sort_order")
+    .select("id, name, floor, is_active, sarpras_type, created_at, sort_order")
     .order("sort_order", { ascending: true })
     .order("id", { ascending: true });
 
@@ -63,13 +65,13 @@ export async function getSarprasData(): Promise<SarprasData> {
     locErr = locRes.error;
   }
 
-  // Query kategori dengan sort_order (dengan fallback)
-  let catData: Array<{ id: number; name: string; is_active: boolean; created_at: string; sort_order?: number }> | null = null;
+  // Query kategori dengan sort_order & sarpras_type (dengan fallback)
+  let catData: Array<{ id: number; name: string; is_active: boolean; sarpras_type?: string | null; created_at: string; sort_order?: number }> | null = null;
   let catErr: { message: string; code?: string } | null = null;
 
   const catRes = await supabase
     .from("categories")
-    .select("id, name, is_active, created_at, sort_order")
+    .select("id, name, is_active, sarpras_type, created_at, sort_order")
     .order("sort_order", { ascending: true })
     .order("id", { ascending: true });
 
@@ -114,11 +116,15 @@ export async function getSarprasData(): Promise<SarprasData> {
     }
   }
 
+  const normalizeType = (val?: string | null): SarprasMasterType =>
+    val === "sarana" || val === "prasarana" ? val : "both";
+
   const locations: LocationItem[] = (locData ?? []).map((loc, idx) => ({
     id: loc.id,
     name: loc.name,
     floor: loc.floor ?? null,
     is_active: loc.is_active,
+    sarpras_type: normalizeType(loc.sarpras_type),
     created_at: loc.created_at,
     complaint_count: locationCounts.get(loc.id) || 0,
     sort_order: loc.sort_order ?? idx + 1,
@@ -128,6 +134,7 @@ export async function getSarprasData(): Promise<SarprasData> {
     id: cat.id,
     name: cat.name,
     is_active: cat.is_active,
+    sarpras_type: normalizeType(cat.sarpras_type),
     created_at: cat.created_at,
     complaint_count: categoryCounts.get(cat.id) || 0,
     sort_order: cat.sort_order ?? idx + 1,
@@ -166,6 +173,7 @@ export async function createLocation(formData: FormData): Promise<ActionResult> 
   const raw = {
     name: String(formData.get("name") || "").trim(),
     floor: String(formData.get("floor") || "").trim() || null,
+    sarprasType: String(formData.get("sarprasType") || "both").trim(),
   };
 
   const parsed = locationSchema.safeParse(raw);
@@ -173,7 +181,7 @@ export async function createLocation(formData: FormData): Promise<ActionResult> 
     return { success: false, error: parsed.error.issues[0]?.message ?? "Input lokasi tidak valid." };
   }
 
-  const { name, floor } = parsed.data;
+  const { name, floor, sarprasType } = parsed.data;
   const supabase = createServiceClient();
 
   // Cek keunikan nama lokasi (escape wildcard ILIKE agar karakter % / _ diperlakukan literal)
@@ -208,10 +216,11 @@ export async function createLocation(formData: FormData): Promise<ActionResult> 
     floor,
     is_active: true,
     sort_order: nextSortOrder,
+    sarpras_type: sarprasType,
   });
 
   if (error && error.code === "42703") {
-    // Fallback jika migrasi 004 belum dijalankan
+    // Fallback jika migrasi 004 / 007 belum dijalankan
     const fallback = await supabase.from("locations").insert({
       name,
       floor,
@@ -244,6 +253,7 @@ export async function updateLocation(formData: FormData): Promise<ActionResult> 
   const raw = {
     name: String(formData.get("name") || "").trim(),
     floor: String(formData.get("floor") || "").trim() || null,
+    sarprasType: String(formData.get("sarprasType") || "both").trim(),
   };
 
   const parsed = locationSchema.safeParse(raw);
@@ -251,7 +261,7 @@ export async function updateLocation(formData: FormData): Promise<ActionResult> 
     return { success: false, error: parsed.error.issues[0]?.message ?? "Input lokasi tidak valid." };
   }
 
-  const { name, floor } = parsed.data;
+  const { name, floor, sarprasType } = parsed.data;
   const supabase = createServiceClient();
 
   // Cek duplikat nama pada ID lain
@@ -266,10 +276,18 @@ export async function updateLocation(formData: FormData): Promise<ActionResult> 
     return { success: false, error: `Nama lokasi "${name}" sudah digunakan oleh lokasi lain.` };
   }
 
-  const { error } = await supabase
+  let { error } = await supabase
     .from("locations")
-    .update({ name, floor })
+    .update({ name, floor, sarpras_type: sarprasType })
     .eq("id", id);
+
+  if (error && error.code === "42703") {
+    const fallback = await supabase
+      .from("locations")
+      .update({ name, floor })
+      .eq("id", id);
+    error = fallback.error;
+  }
 
   if (error) {
     console.error("[SIGAP] Gagal mengubah lokasi:", error.message);
@@ -372,6 +390,7 @@ export async function createCategory(formData: FormData): Promise<ActionResult> 
 
   const raw = {
     name: String(formData.get("name") || "").trim(),
+    sarprasType: String(formData.get("sarprasType") || "both").trim(),
   };
 
   const parsed = categorySchema.safeParse(raw);
@@ -379,7 +398,7 @@ export async function createCategory(formData: FormData): Promise<ActionResult> 
     return { success: false, error: parsed.error.issues[0]?.message ?? "Input kategori tidak valid." };
   }
 
-  const { name } = parsed.data;
+  const { name, sarprasType } = parsed.data;
   const supabase = createServiceClient();
 
   // Cek keunikan nama kategori
@@ -413,10 +432,11 @@ export async function createCategory(formData: FormData): Promise<ActionResult> 
     name,
     is_active: true,
     sort_order: nextSortOrder,
+    sarpras_type: sarprasType,
   });
 
   if (error && error.code === "42703") {
-    // Fallback jika migrasi 004 belum dijalankan
+    // Fallback jika migrasi 004 / 006 belum dijalankan
     const fallback = await supabase.from("categories").insert({
       name,
       is_active: true,
@@ -447,6 +467,7 @@ export async function updateCategory(formData: FormData): Promise<ActionResult> 
 
   const raw = {
     name: String(formData.get("name") || "").trim(),
+    sarprasType: String(formData.get("sarprasType") || "both").trim(),
   };
 
   const parsed = categorySchema.safeParse(raw);
@@ -454,7 +475,7 @@ export async function updateCategory(formData: FormData): Promise<ActionResult> 
     return { success: false, error: parsed.error.issues[0]?.message ?? "Input kategori tidak valid." };
   }
 
-  const { name } = parsed.data;
+  const { name, sarprasType } = parsed.data;
   const supabase = createServiceClient();
 
   // Cek duplikat nama pada ID lain
@@ -469,10 +490,18 @@ export async function updateCategory(formData: FormData): Promise<ActionResult> 
     return { success: false, error: `Nama kategori "${name}" sudah digunakan oleh kategori lain.` };
   }
 
-  const { error } = await supabase
+  let { error } = await supabase
     .from("categories")
-    .update({ name })
+    .update({ name, sarpras_type: sarprasType })
     .eq("id", id);
+
+  if (error && error.code === "42703") {
+    const fallback = await supabase
+      .from("categories")
+      .update({ name })
+      .eq("id", id);
+    error = fallback.error;
+  }
 
   if (error) {
     console.error("[SIGAP] Gagal mengubah kategori:", error.message);

@@ -11,6 +11,11 @@ export const sarprasTypeSchema = z.enum(SARPRAS_TYPES, {
   message: "Jenis pengaduan harus berupa Sarana atau Prasarana",
 });
 
+export const SARPRAS_MASTER_TYPES = ["sarana", "prasarana", "both"] as const;
+export const sarprasMasterTypeSchema = z.enum(SARPRAS_MASTER_TYPES, {
+  message: "Jenis harus berupa Sarana, Prasarana, atau Keduanya",
+});
+
 // ─────────────────────────────────────────
 // Zod Schema: Submit Complaint
 // ─────────────────────────────────────────
@@ -232,6 +237,7 @@ export const locationSchema = z.object({
     .optional()
     .nullable()
     .transform((val) => (val && val.length > 0 ? val : null)),
+  sarprasType: sarprasMasterTypeSchema.optional().default("both"),
 });
 
 export const categorySchema = z.object({
@@ -240,6 +246,7 @@ export const categorySchema = z.object({
     .trim()
     .min(2, "Nama kategori minimal 2 karakter")
     .max(100, "Nama kategori maksimal 100 karakter"),
+  sarprasType: sarprasMasterTypeSchema.optional().default("both"),
 });
 
 /** Validasi format kode tiket: PGD-YYYYMMDD-XXXXXX atau SGP-YYYYMM-XXXX */

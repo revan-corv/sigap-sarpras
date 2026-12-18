@@ -121,7 +121,7 @@ export async function getFormOptions(): Promise<FormOptions> {
 
   const locQuery = supabase
     .from("locations")
-    .select("id,name,floor,is_active")
+    .select("id,name,floor,is_active,sarpras_type")
     .eq("is_active", true)
     .order("sort_order", { ascending: true })
     .order("id", { ascending: true });
@@ -135,11 +135,11 @@ export async function getFormOptions(): Promise<FormOptions> {
 
   const [locRes, catRes] = await Promise.all([locQuery, catQuery]);
 
-  let locations = locRes.data;
+  let locations: Database_Location[] | null = locRes.data as Database_Location[] | null;
   if (locRes.error && locRes.error.code === "42703") {
-    // Fallback jika belum migrasi 004
+    // Fallback jika belum migrasi 004 / 007
     const fb = await supabase.from("locations").select("id,name,floor,is_active").eq("is_active", true).order("id");
-    locations = fb.data;
+    locations = fb.data as Database_Location[] | null;
   }
 
   let categories: Database_Category[] | null = catRes.data as Database_Category[] | null;

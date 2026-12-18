@@ -19,20 +19,22 @@ export function createServiceClient() {
   });
 }
 
+export type SarprasType = "sarana" | "prasarana";
+export type SarprasMasterType = SarprasType | "both";
+
 export type Database_Location = {
   id: number;
   name: string;
   floor: string | null;
   is_active: boolean;
+  sarpras_type?: SarprasMasterType;
 };
-
-export type SarprasType = "sarana" | "prasarana";
 
 export type Database_Category = {
   id: number;
   name: string;
   is_active: boolean;
-  sarpras_type?: SarprasType | "both";
+  sarpras_type?: SarprasMasterType;
 };
 
 export type TicketStatus = "baru" | "diproses" | "selesai" | "ditolak";

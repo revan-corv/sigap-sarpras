@@ -2,6 +2,7 @@
 
 import React, { useState, useTransition, useRef, useCallback } from "react";
 import Link from "next/link";
+import type { SarprasMasterType } from "@/lib/supabase";
 import { logoutStaff, type StaffUser } from "@/lib/auth";
 import { LibraryLogo } from "@/components/library-assets";
 import { Toast, type ToastItem } from "@/components/toast";
@@ -34,7 +35,8 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
   const [data, setData] = useState<SarprasData>(initialData);
   const [activeTab, setActiveTab] = useState<"lokasi" | "kategori">(initialTab);
 
-  // Search filter
+  // Sub-tab filter jenis Sarana / Prasarana & search filter
+  const [typeFilter, setTypeFilter] = useState<"all" | "sarana" | "prasarana">("all");
   const [searchTerm, setSearchTerm] = useState("");
 
   // Toast Notification State
@@ -59,11 +61,13 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
   const [editingLocation, setEditingLocation] = useState<LocationItem | null>(null);
   const [locationName, setLocationName] = useState("");
   const [locationFloor, setLocationFloor] = useState("");
+  const [locationSarprasType, setLocationSarprasType] = useState<SarprasMasterType>("both");
 
   // Modal State - Kategori
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<CategoryItem | null>(null);
   const [categoryName, setCategoryName] = useState("");
+  const [categorySarprasType, setCategorySarprasType] = useState<SarprasMasterType>("both");
 
   // Modal State - Hapus
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -90,6 +94,7 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
     setEditingLocation(null);
     setLocationName("");
     setLocationFloor("");
+    setLocationSarprasType(typeFilter === "all" ? "both" : typeFilter);
     setIsLocationModalOpen(true);
   };
 
@@ -98,6 +103,7 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
     setEditingLocation(loc);
     setLocationName(loc.name);
     setLocationFloor(loc.floor || "");
+    setLocationSarprasType(loc.sarpras_type || "both");
     setIsLocationModalOpen(true);
   };
 
@@ -109,6 +115,7 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
       const fd = new FormData();
       fd.append("name", locationName.trim());
       fd.append("floor", locationFloor.trim());
+      fd.append("sarprasType", locationSarprasType);
 
       let res;
       if (editingLocation) {
@@ -146,6 +153,7 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
     clearFeedback();
     setEditingCategory(null);
     setCategoryName("");
+    setCategorySarprasType(typeFilter === "all" ? "both" : typeFilter);
     setIsCategoryModalOpen(true);
   };
 
@@ -153,6 +161,7 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
     clearFeedback();
     setEditingCategory(cat);
     setCategoryName(cat.name);
+    setCategorySarprasType(cat.sarpras_type || "both");
     setIsCategoryModalOpen(true);
   };
 
@@ -163,6 +172,7 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
     startTransition(async () => {
       const fd = new FormData();
       fd.append("name", categoryName.trim());
+      fd.append("sarprasType", categorySarprasType);
 
       let res;
       if (editingCategory) {
@@ -335,8 +345,16 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
     });
   }, [data.categories, showToast, startTransition]);
 
+  const matchesTypeFilter = (itemType: SarprasMasterType) => {
+    if (typeFilter === "all") return true;
+    return itemType === typeFilter || itemType === "both";
+  };
+
+  const isReorderDisabled = !!searchTerm || typeFilter !== "all";
+
   // Filtered lists
   const filteredLocations = data.locations.filter((loc) => {
+    if (!matchesTypeFilter(loc.sarpras_type)) return false;
     if (!searchTerm) return true;
     const term = searchTerm.toLowerCase();
     return (
@@ -346,9 +364,32 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
   });
 
   const filteredCategories = data.categories.filter((cat) => {
+    if (!matchesTypeFilter(cat.sarpras_type)) return false;
     if (!searchTerm) return true;
     return cat.name.toLowerCase().includes(searchTerm.toLowerCase());
   });
+
+  const renderTypeBadge = (sarprasType: SarprasMasterType) => {
+    if (sarprasType === "sarana") {
+      return (
+        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[var(--teal-l)] text-[var(--teal-d)]">
+          Sarana
+        </span>
+      );
+    }
+    if (sarprasType === "prasarana") {
+      return (
+        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[var(--st-proses-bg)] text-[var(--st-proses-fg)]">
+          Prasarana
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[var(--sage-l)] text-[var(--ink-2)]">
+        Keduanya
+      </span>
+    );
+  };
 
   return (
     <div className="min-h-screen bg-[var(--cream)] pb-12">
@@ -561,6 +602,51 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
               )}
             </div>
           </div>
+
+          {/* Sub-tab Pembagi Jenis: Semua | Sarana | Prasarana */}
+          <div className="mt-3 pt-3 border-t border-[var(--line)] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-bold text-[var(--ink-2)] mr-1">
+                Filter jenis:
+              </span>
+              {(
+                [
+                  { id: "all", label: "Semua" },
+                  { id: "sarana", label: "Sarana" },
+                  { id: "prasarana", label: "Prasarana" },
+                ] as const
+              ).map((opt) => {
+                const sourceList = activeTab === "lokasi" ? data.locations : data.categories;
+                const count =
+                  opt.id === "all"
+                    ? sourceList.length
+                    : sourceList.filter(
+                        (item) => item.sarpras_type === opt.id || item.sarpras_type === "both"
+                      ).length;
+
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setTypeFilter(opt.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] text-xs font-bold border transition-colors cursor-pointer ${
+                      typeFilter === opt.id
+                        ? "bg-[var(--teal-l)] text-[var(--teal-d)] border-[var(--teal)]"
+                        : "bg-white text-[var(--ink-2)] border-[var(--line)] hover:border-[var(--teal)]/50"
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    <span className="text-[11px] font-mono opacity-80">({count})</span>
+                  </button>
+                );
+              })}
+            </div>
+            {typeFilter !== "all" && (
+              <span className="text-[11px] text-[var(--ink-2)]">
+                Menampilkan item {typeFilter === "sarana" ? "Sarana" : "Prasarana"} &amp; Keduanya
+              </span>
+            )}
+          </div>
         </div>
 
         {/* ── TAB 1: LOKASI FASILITAS ── */}
@@ -573,6 +659,7 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
                     <th className="py-3.5 px-3 text-center w-24">Urutan</th>
                     <th className="py-3.5 px-4">Nama lokasi</th>
                     <th className="py-3.5 px-4">Lantai</th>
+                    <th className="py-3.5 px-4 text-center">Jenis</th>
                     <th className="py-3.5 px-4 text-center">Status</th>
                     <th className="py-3.5 px-4 text-center">Tiket terkait</th>
                     <th className="py-3.5 px-4 text-right">Aksi</th>
@@ -581,21 +668,21 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
                 <tbody className="divide-y divide-[var(--line)]">
                   {filteredLocations.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-12 text-center text-[var(--ink-2)]">
-                        {searchTerm ? "Tidak ada lokasi yang cocok dengan pencarian." : "Belum ada lokasi yang ditambahkan."}
+                      <td colSpan={7} className="py-12 text-center text-[var(--ink-2)]">
+                        {searchTerm || typeFilter !== "all" ? "Tidak ada lokasi yang cocok dengan filter." : "Belum ada lokasi yang ditambahkan."}
                       </td>
                     </tr>
                   ) : (
                     filteredLocations.map((loc, index) => (
                       <tr
                         key={loc.id}
-                        draggable={!searchTerm && !isPending}
+                        draggable={!isReorderDisabled && !isPending}
                         onDragStart={(e) => handleLocDragStart(e, loc.id)}
                         onDragEnd={handleLocDragEnd}
                         onDragOver={handleLocDragOver}
                         onDragLeave={handleLocDragLeave}
                         onDrop={(e) => handleLocDrop(e, loc.id)}
-                        className={`hover:bg-[var(--bg)]/40 transition-colors ${!searchTerm && !isPending ? "cursor-grab active:cursor-grabbing" : ""}`}
+                        className={`hover:bg-[var(--bg)]/40 transition-colors ${!isReorderDisabled && !isPending ? "cursor-grab active:cursor-grabbing" : ""}`}
                       >
                         <td className="py-3 px-3 text-center">
                           <div className="inline-flex items-center justify-center gap-1.5">
@@ -605,9 +692,9 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
                             <div className="inline-flex flex-col gap-0.5">
                               <button
                                 type="button"
-                                title={searchTerm ? "Hapus filter pencarian untuk mengubah urutan" : "Pindah ke atas"}
+                                title={isReorderDisabled ? "Pilih tab Semua dan kosongkan pencarian untuk mengubah urutan" : "Pindah ke atas"}
                                 aria-label={`Pindahkan lokasi ${loc.name} ke atas`}
-                                disabled={isPending || index === 0 || !!searchTerm}
+                                disabled={isPending || index === 0 || isReorderDisabled}
                                 onClick={() => handleMoveLocation(loc.id, "up")}
                                 className="p-1 rounded hover:bg-[var(--sage-l)] text-[var(--ink)] disabled:opacity-20 disabled:hover:bg-transparent cursor-pointer disabled:cursor-not-allowed transition-colors"
                               >
@@ -617,9 +704,9 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
                               </button>
                               <button
                                 type="button"
-                                title={searchTerm ? "Hapus filter pencarian untuk mengubah urutan" : "Pindah ke bawah"}
+                                title={isReorderDisabled ? "Pilih tab Semua dan kosongkan pencarian untuk mengubah urutan" : "Pindah ke bawah"}
                                 aria-label={`Pindahkan lokasi ${loc.name} ke bawah`}
-                                disabled={isPending || index === filteredLocations.length - 1 || !!searchTerm}
+                                disabled={isPending || index === filteredLocations.length - 1 || isReorderDisabled}
                                 onClick={() => handleMoveLocation(loc.id, "down")}
                                 className="p-1 rounded hover:bg-[var(--sage-l)] text-[var(--ink)] disabled:opacity-20 disabled:hover:bg-transparent cursor-pointer disabled:cursor-not-allowed transition-colors"
                               >
@@ -641,6 +728,9 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
                           ) : (
                             <span className="text-[var(--ink-2)] italic text-xs">-</span>
                           )}
+                        </td>
+                        <td className="py-3.5 px-4 text-center">
+                          {renderTypeBadge(loc.sarpras_type)}
                         </td>
                         <td className="py-3.5 px-4 text-center">
                           {loc.is_active ? (
@@ -708,6 +798,7 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
                   <tr className="bg-[var(--card)] border-b border-[var(--line)] text-[var(--ink-2)] font-bold text-xs">
                     <th className="py-3.5 px-3 text-center w-24">Urutan</th>
                     <th className="py-3.5 px-4">Nama kategori</th>
+                    <th className="py-3.5 px-4 text-center">Jenis</th>
                     <th className="py-3.5 px-4 text-center">Status</th>
                     <th className="py-3.5 px-4 text-center">Tiket terkait</th>
                     <th className="py-3.5 px-4 text-right">Aksi</th>
@@ -716,21 +807,21 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
                 <tbody className="divide-y divide-[var(--line)]">
                   {filteredCategories.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="py-12 text-center text-[var(--ink-2)]">
-                          {searchTerm ? "Tidak ada kategori yang cocok dengan pencarian." : "Belum ada kategori yang ditambahkan."}
+                        <td colSpan={6} className="py-12 text-center text-[var(--ink-2)]">
+                          {searchTerm || typeFilter !== "all" ? "Tidak ada kategori yang cocok dengan filter." : "Belum ada kategori yang ditambahkan."}
                         </td>
                       </tr>
                     ) : (
                       filteredCategories.map((cat, index) => (
                         <tr
                           key={cat.id}
-                          draggable={!searchTerm && !isPending}
+                          draggable={!isReorderDisabled && !isPending}
                           onDragStart={(e) => handleCatDragStart(e, cat.id)}
                           onDragEnd={handleCatDragEnd}
                           onDragOver={handleCatDragOver}
                           onDragLeave={handleCatDragLeave}
                           onDrop={(e) => handleCatDrop(e, cat.id)}
-                          className={`hover:bg-[var(--bg)]/40 transition-colors ${!searchTerm && !isPending ? "cursor-grab active:cursor-grabbing" : ""}`}
+                          className={`hover:bg-[var(--bg)]/40 transition-colors ${!isReorderDisabled && !isPending ? "cursor-grab active:cursor-grabbing" : ""}`}
                         >
                           <td className="py-3 px-3 text-center">
                             <div className="inline-flex items-center justify-center gap-1.5">
@@ -740,9 +831,9 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
                               <div className="inline-flex flex-col gap-0.5">
                                 <button
                                   type="button"
-                                  title={searchTerm ? "Hapus filter pencarian untuk mengubah urutan" : "Pindah ke atas"}
+                                  title={isReorderDisabled ? "Pilih tab Semua dan kosongkan pencarian untuk mengubah urutan" : "Pindah ke atas"}
                                   aria-label={`Pindahkan kategori ${cat.name} ke atas`}
-                                  disabled={isPending || index === 0 || !!searchTerm}
+                                  disabled={isPending || index === 0 || isReorderDisabled}
                                   onClick={() => handleMoveCategory(cat.id, "up")}
                                   className="p-1 rounded hover:bg-[var(--sage-l)] text-[var(--ink)] disabled:opacity-20 disabled:hover:bg-transparent cursor-pointer disabled:cursor-not-allowed transition-colors"
                                 >
@@ -752,9 +843,9 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
                                 </button>
                                 <button
                                   type="button"
-                                  title={searchTerm ? "Hapus filter pencarian untuk mengubah urutan" : "Pindah ke bawah"}
+                                  title={isReorderDisabled ? "Pilih tab Semua dan kosongkan pencarian untuk mengubah urutan" : "Pindah ke bawah"}
                                   aria-label={`Pindahkan kategori ${cat.name} ke bawah`}
-                                  disabled={isPending || index === filteredCategories.length - 1 || !!searchTerm}
+                                  disabled={isPending || index === filteredCategories.length - 1 || isReorderDisabled}
                                   onClick={() => handleMoveCategory(cat.id, "down")}
                                   className="p-1 rounded hover:bg-[var(--sage-l)] text-[var(--ink)] disabled:opacity-20 disabled:hover:bg-transparent cursor-pointer disabled:cursor-not-allowed transition-colors"
                                 >
@@ -767,6 +858,9 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
                           </td>
                           <td className="py-3.5 px-4 font-bold text-[var(--ink)]">
                             {cat.name}
+                          </td>
+                          <td className="py-3.5 px-4 text-center">
+                            {renderTypeBadge(cat.sarpras_type)}
                           </td>
                           <td className="py-3.5 px-4 text-center">
                             {cat.is_active ? (
@@ -867,6 +961,21 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
                 />
               </div>
 
+              <div>
+                <label className="field-label text-xs">
+                  Kelompok Sarana / Prasarana <span className="text-[var(--danger)]">*</span>
+                </label>
+                <select
+                  value={locationSarprasType}
+                  onChange={(e) => setLocationSarprasType(e.target.value as SarprasMasterType)}
+                  className="field-input py-2 text-xs sm:text-sm cursor-pointer"
+                >
+                  <option value="both">Keduanya (Sarana &amp; Prasarana)</option>
+                  <option value="sarana">Khusus Sarana</option>
+                  <option value="prasarana">Khusus Prasarana</option>
+                </select>
+              </div>
+
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -914,6 +1023,21 @@ export default function SarprasClient({ initialData, staff, initialTab = "lokasi
                   onChange={(e) => setCategoryName(e.target.value)}
                   className="field-input py-2 text-xs sm:text-sm"
                 />
+              </div>
+
+              <div>
+                <label className="field-label text-xs">
+                  Kelompok Sarana / Prasarana <span className="text-[var(--danger)]">*</span>
+                </label>
+                <select
+                  value={categorySarprasType}
+                  onChange={(e) => setCategorySarprasType(e.target.value as SarprasMasterType)}
+                  className="field-input py-2 text-xs sm:text-sm cursor-pointer"
+                >
+                  <option value="sarana">Sarana (peralatan / perlengkapan)</option>
+                  <option value="prasarana">Prasarana (bangunan / ruangan / fasilitas fisik)</option>
+                  <option value="both">Keduanya (Sarana &amp; Prasarana)</option>
+                </select>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
