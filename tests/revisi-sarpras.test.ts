@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   sarprasTypeSchema,
   sarprasMasterTypeSchema,
@@ -9,6 +9,15 @@ import {
   handlerNameSchema,
 } from "../src/lib/validation";
 import { computeRekapitulasiStats } from "../src/app/dashboard/rekapitulasi/utils";
+import * as authModule from "../src/lib/auth";
+import {
+  toggleReporterStatus,
+  adminResetReporterPassword,
+} from "../src/app/dashboard/akun/actions";
+
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+}));
 
 describe("Revisi Dosen — Validasi Sarana/Prasarana, Registrasi User, & Petugas Penangan", () => {
   it("sarprasTypeSchema hanya menerima 'sarana' atau 'prasarana'", () => {
@@ -115,5 +124,53 @@ describe("Revisi Dosen — Validasi Sarana/Prasarana, Registrasi User, & Petugas
     if (catRes.success) {
       expect(catRes.data.sarprasType).toBe("prasarana");
     }
+  });
+});
+
+describe("Pengelolaan Akun Pelapor oleh Admin", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("menolak toggleReporterStatus dan adminResetReporterPassword jika bukan Admin", async () => {
+    vi.spyOn(authModule, "requireAdmin").mockRejectedValue(
+      new Error("Akses ditolak. Tindakan ini memerlukan hak akses Administrator.")
+    );
+
+    const toggleRes = await toggleReporterStatus(
+      "11111111-1111-4111-8111-111111111111",
+      false
+    );
+    expect(toggleRes.success).toBe(false);
+    if (!toggleRes.success) {
+      expect(toggleRes.error).toContain("Administrator");
+    }
+
+    const resetRes = await adminResetReporterPassword(
+      "11111111-1111-4111-8111-111111111111",
+      "PasswordBaru123"
+    );
+    expect(resetRes.success).toBe(false);
+    if (!resetRes.success) {
+      expect(resetRes.error).toContain("Administrator");
+    }
+  });
+
+  it("menolak ID pelapor tidak valid atau kata sandi lemah pada reset sandi pelapor", async () => {
+    vi.spyOn(authModule, "requireAdmin").mockResolvedValue({
+      id: "admin-1",
+      email: "admin@perpus.go.id",
+      fullName: "Admin",
+      role: "admin",
+    });
+
+    const badId = await toggleReporterStatus("bukan-uuid", false);
+    expect(badId.success).toBe(false);
+
+    const weakPass = await adminResetReporterPassword(
+      "11111111-1111-4111-8111-111111111111",
+      "pendek"
+    );
+    expect(weakPass.success).toBe(false);
   });
 });

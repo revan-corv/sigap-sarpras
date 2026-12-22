@@ -15,7 +15,11 @@ import type {
   SubmitResult,
   TrackResult,
 } from "./actions";
-import { logoutStaff, type AuthenticatedUser } from "@/lib/auth";
+import {
+  logoutStaff,
+  changeAuthenticatedUserPassword,
+  type AuthenticatedUser,
+} from "@/lib/auth";
 import type { SarprasType } from "@/lib/supabase";
 import {
   LibraryLogo,
@@ -122,6 +126,43 @@ export default function HomeClient({
   const [hasSearched, setHasSearched] = useState(false);
   const [isTracking, startTracking] = useTransition();
   const [copiedCode, setCopiedCode] = useState(false);
+
+  // Modal Ganti Kata Sandi Pelapor
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [currPass, setCurrPass] = useState("");
+  const [newPass, setNewPass] = useState("");
+  const [confPass, setConfPass] = useState("");
+  const [passError, setPassError] = useState<string | null>(null);
+  const [passSuccess, setPassSuccess] = useState<string | null>(null);
+  const [isChangingPass, startChangingPass] = useTransition();
+
+  const handleChangePasswordSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setPassError(null);
+    setPassSuccess(null);
+
+    if (newPass !== confPass) {
+      setPassError("Konfirmasi kata sandi baru tidak cocok.");
+      return;
+    }
+
+    startChangingPass(async () => {
+      const fd = new FormData();
+      fd.set("currentPassword", currPass);
+      fd.set("newPassword", newPass);
+      fd.set("confirmPassword", confPass);
+
+      const res = await changeAuthenticatedUserPassword(fd);
+      if (res.success) {
+        setPassSuccess(res.message);
+        setCurrPass("");
+        setNewPass("");
+        setConfPass("");
+      } else {
+        setPassError(res.error);
+      }
+    });
+  };
 
   // useCallback untuk menghindari re-render tidak perlu
   const handleMediaChange = useCallback(
@@ -319,6 +360,18 @@ export default function HomeClient({
                 Dashboard
               </Link>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setPassError(null);
+                setPassSuccess(null);
+                setIsPasswordModalOpen(true);
+              }}
+              className="btn-ghost text-xs sm:text-sm py-2 px-3 cursor-pointer"
+            >
+              Ganti sandi
+            </button>
 
             <form action={logoutStaff}>
               <button
@@ -563,7 +616,7 @@ export default function HomeClient({
                             </span>
                           </div>
                           <p className="text-xs text-[var(--ink-2)] leading-relaxed">
-                            Peralatan &amp; perlengkapan operasional (AC, meja &amp; kursi, komputer, WiFi, lampu/penerangan, rak buku).
+                            Peralatan, perabot &amp; perangkat penunjang layanan perpustakaan (AC/pendingin, meja &amp; kursi, rak &amp; koleksi buku, komputer/OPAC &amp; ruang digital, WiFi, lampu/penerangan, proyektor &amp; audio ruang serba guna, stopkontak, loker).
                           </p>
                         </button>
 
@@ -594,17 +647,25 @@ export default function HomeClient({
                             </span>
                           </div>
                           <p className="text-xs text-[var(--ink-2)] leading-relaxed">
-                            Fasilitas fisik, ruangan &amp; bangunan (toilet/saluran air, atap/dinding, lantai, pintu, area parkir).
+                            Fasilitas fisik, struktur ruangan &amp; gedung 3 lantai (Lobi Pendaftaran Lt. 1, Ruang Serba Guna &amp; Pojok Baca Lt. 2, Ruang Referensi/Digital/Baca Lt. 3, toilet &amp; sanitasi, atap/plafon bocor, dinding, lantai, pintu, tangga, parkir).
                           </p>
                         </button>
                       </div>
 
                       {sarprasType && (
-                        <div className="text-xs text-[var(--ink-2)] bg-[var(--sage-l)]/40 border border-[var(--line)] rounded-[8px] px-3 py-2 flex flex-wrap items-center gap-1.5">
-                          <span className="font-bold text-[var(--teal-d)]">
-                            Fokus {sarprasType === "sarana" ? "Sarana" : "Prasarana"}:
-                          </span>
-                          <span>
+                        <div className="text-xs text-[var(--ink-2)] bg-[var(--sage-l)]/40 border border-[var(--line)] rounded-[8px] px-3.5 py-2.5 space-y-1">
+                          <div>
+                            <span className="font-bold text-[var(--teal-d)]">
+                              Fokus {sarprasType === "sarana" ? "Sarana" : "Prasarana"}:
+                            </span>{" "}
+                            <span>
+                              {sarprasType === "sarana"
+                                ? "Meliputi kerusakan peralatan dan perlengkapan bergerak/elektronik di seluruh lantai (Lt. 1 Lobi Pendaftaran, Lt. 2 Ruang Serba Guna & Pojok Baca, Lt. 3 Ruang Referensi, Digital & Ruang Baca)."
+                                : "Meliputi kerusakan fisik bangunan, ruangan, dan fasilitas penunjang gedung 3 lantai (Lantai 1–3, tangga antar-lantai, toilet, musholla, serta area parkir/luar gedung)."}
+                            </span>
+                          </div>
+                          <div className="text-[11px]">
+                            <span className="font-semibold text-[var(--ink)]">Kategori terkait:</span>{" "}
                             {formOptions.categories
                               .filter(
                                 (c) =>
@@ -614,7 +675,7 @@ export default function HomeClient({
                               )
                               .map((c) => c.name)
                               .join(", ") || "Semua kategori terkait"}
-                          </span>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -1094,6 +1155,110 @@ export default function HomeClient({
           </div>
         </div>
       </footer>
+
+      {/* ── MODAL GANTI KATA SANDI MANDIRI ── */}
+      {isPasswordModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+        >
+          <div className="card-v3 w-full max-w-md p-6 bg-white space-y-4 shadow-xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-bold text-base text-[var(--ink)]">
+                  Ganti kata sandi akun
+                </h3>
+                <p className="text-xs text-[var(--ink-2)] mt-0.5">
+                  {currentUser.fullName} ({currentUser.email})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPasswordModalOpen(false)}
+                className="text-[var(--ink-2)] hover:text-[var(--ink)] p-1 rounded-md min-w-[40px] min-h-[40px] flex items-center justify-center cursor-pointer"
+                aria-label="Tutup"
+              >
+                ✕
+              </button>
+            </div>
+
+            {passError && (
+              <div className="p-3 rounded-[8px] border border-[var(--danger)] bg-[var(--st-tolak-bg)] text-[var(--st-tolak-fg)] text-xs font-medium">
+                {passError}
+              </div>
+            )}
+            {passSuccess && (
+              <div className="p-3 rounded-[8px] border border-[var(--teal)] bg-[var(--teal-l)] text-[var(--teal-d)] text-xs font-medium">
+                {passSuccess}
+              </div>
+            )}
+
+            <form onSubmit={handleChangePasswordSubmit} className="space-y-3.5">
+              <div>
+                <label className="field-label text-xs">
+                  Kata sandi saat ini <span className="text-[var(--danger)]">*</span>
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={currPass}
+                  onChange={(e) => setCurrPass(e.target.value)}
+                  placeholder="Masukkan kata sandi saat ini"
+                  className="field-input"
+                />
+              </div>
+
+              <div>
+                <label className="field-label text-xs">
+                  Kata sandi baru <span className="text-[var(--danger)]">*</span>
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={newPass}
+                  onChange={(e) => setNewPass(e.target.value)}
+                  placeholder="Min. 8 karakter (huruf & angka)"
+                  className="field-input"
+                />
+              </div>
+
+              <div>
+                <label className="field-label text-xs">
+                  Konfirmasi kata sandi baru <span className="text-[var(--danger)]">*</span>
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={confPass}
+                  onChange={(e) => setConfPass(e.target.value)}
+                  placeholder="Ulangi kata sandi baru"
+                  className="field-input"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsPasswordModalOpen(false)}
+                  className="btn-ghost text-xs py-2 px-4"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="submit"
+                  disabled={isChangingPass}
+                  className="btn-teal text-xs py-2 px-4"
+                >
+                  {isChangingPass ? "Menyimpan..." : "Simpan sandi"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

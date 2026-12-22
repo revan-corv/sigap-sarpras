@@ -4,7 +4,7 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createServiceClient } from "./supabase";
-import { registerUserSchema } from "./validation";
+import { registerUserSchema, userPasswordSchema } from "./validation";
 
 export type StaffUser = {
   id: string;
@@ -498,4 +498,57 @@ export async function loginPortalAccount(formData: FormData): Promise<LoginResul
   }
 
   return { success: true, redirect: "/" };
+}
+
+/**
+ * Server Action: Ganti kata sandi mandiri oleh akun yang sedang login (pelapor / staf)
+ */
+export async function changeAuthenticatedUserPassword(
+  formData: FormData
+): Promise<{ success: true; message: string } | { success: false; error: string }> {
+  const user = await getAuthenticatedUser();
+  if (!user) {
+    return { success: false, error: "Sesi login tidak valid. Silakan masuk ulang." };
+  }
+
+  const currentPassword = String(formData.get("currentPassword") || "");
+  const newPassword = String(formData.get("newPassword") || "");
+  const confirmPassword = String(formData.get("confirmPassword") || "");
+
+  if (!currentPassword) {
+    return { success: false, error: "Kata sandi saat ini wajib diisi." };
+  }
+
+  const parsedPass = userPasswordSchema.safeParse(newPassword);
+  if (!parsedPass.success) {
+    return {
+      success: false,
+      error: parsedPass.error.issues[0]?.message ?? "Kata sandi baru tidak valid.",
+    };
+  }
+
+  if (newPassword !== confirmPassword) {
+    return { success: false, error: "Konfirmasi kata sandi baru tidak cocok." };
+  }
+
+  const authClient = await createServerAuthClient();
+  const { error: verifyErr } = await authClient.auth.signInWithPassword({
+    email: user.email,
+    password: currentPassword,
+  });
+
+  if (verifyErr) {
+    return { success: false, error: "Kata sandi saat ini salah." };
+  }
+
+  const { error: updateErr } = await authClient.auth.updateUser({
+    password: parsedPass.data,
+  });
+
+  if (updateErr) {
+    console.error("[SIGAP] Gagal ubah kata sandi pengguna:", updateErr.message);
+    return { success: false, error: "Gagal memperbarui kata sandi. Silakan coba lagi." };
+  }
+
+  return { success: true, message: "Kata sandi Anda berhasil diperbarui." };
 }

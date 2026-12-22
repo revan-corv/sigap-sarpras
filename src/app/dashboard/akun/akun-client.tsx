@@ -7,10 +7,13 @@ import { LibraryLogo } from "@/components/library-assets";
 import {
   type StaffManagementData,
   type StaffAccountItem,
+  type ReporterAccountItem,
   createStaffAccount,
   toggleStaffStatus,
   changeStaffRole,
   adminResetStaffPassword,
+  toggleReporterStatus,
+  adminResetReporterPassword,
   changeOwnPassword,
   getStaffManagementData,
 } from "./actions";
@@ -24,9 +27,10 @@ export default function AkunClient({ initialData }: AkunClientProps) {
   const currentUser = data.currentUser;
   const isAdmin = currentUser.role === "admin";
 
-  const [activeTab, setActiveTab] = useState<"daftar" | "tambah" | "sandi" | "audit">(
+  const [activeTab, setActiveTab] = useState<"daftar" | "pelapor" | "tambah" | "sandi" | "audit">(
     isAdmin ? "daftar" : "sandi"
   );
+  const [reporterSearch, setReporterSearch] = useState("");
 
   // State Form Tambah Petugas
   const [newFullName, setNewFullName] = useState("");
@@ -42,6 +46,10 @@ export default function AkunClient({ initialData }: AkunClientProps) {
   // State Modal Reset Password Petugas (Admin)
   const [resetTarget, setResetTarget] = useState<StaffAccountItem | null>(null);
   const [resetPasswordInput, setResetPasswordInput] = useState("");
+
+  // State Modal Reset Password Pelapor (Admin)
+  const [resetReporterTarget, setResetReporterTarget] = useState<ReporterAccountItem | null>(null);
+  const [resetReporterPasswordInput, setResetReporterPasswordInput] = useState("");
 
   // Feedback State
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -151,6 +159,57 @@ export default function AkunClient({ initialData }: AkunClientProps) {
       }
     });
   };
+
+  // ── Handler Kelola Akun Pelapor (Admin) ──
+  const handleToggleReporterStatus = (target: ReporterAccountItem) => {
+    const actionText = target.is_active ? "menonaktifkan" : "mengaktifkan";
+    if (!window.confirm(`Apakah Anda yakin ingin ${actionText} akun pelapor ${target.full_name}?`)) {
+      return;
+    }
+
+    clearFeedback();
+    startTransition(async () => {
+      const res = await toggleReporterStatus(target.id, !target.is_active);
+      if (res.success) {
+        setSuccessMessage(res.message ?? "Status akun pelapor berhasil diperbarui.");
+        await refreshData();
+      } else {
+        setErrorMessage(res.error);
+      }
+    });
+  };
+
+  const handleAdminResetReporterPassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetReporterTarget) return;
+
+    clearFeedback();
+    startTransition(async () => {
+      const res = await adminResetReporterPassword(
+        resetReporterTarget.id,
+        resetReporterPasswordInput
+      );
+      if (res.success) {
+        setSuccessMessage(res.message ?? "Kata sandi pelapor berhasil direset.");
+        setResetReporterTarget(null);
+        setResetReporterPasswordInput("");
+        await refreshData();
+      } else {
+        setErrorMessage(res.error);
+      }
+    });
+  };
+
+  const filteredReporters = data.reporters.filter((rep) => {
+    const q = reporterSearch.toLowerCase().trim();
+    if (!q) return true;
+    return (
+      rep.full_name.toLowerCase().includes(q) ||
+      rep.email.toLowerCase().includes(q) ||
+      rep.area.toLowerCase().includes(q) ||
+      rep.phone.toLowerCase().includes(q)
+    );
+  });
 
   // ── Handler Ubah Kata Sandi Sendiri ──
   const handleChangeOwnPassword = (e: React.FormEvent) => {
@@ -343,6 +402,21 @@ export default function AkunClient({ initialData }: AkunClientProps) {
                 }`}
               >
                 Daftar petugas ({data.accounts.length})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  clearFeedback();
+                  setActiveTab("pelapor");
+                }}
+                className={`px-4 py-2 text-xs sm:text-sm font-bold rounded-[8px] min-h-[44px] transition-colors ${
+                  activeTab === "pelapor"
+                    ? "bg-[var(--teal)] text-white"
+                    : "text-[var(--ink-2)] hover:bg-[var(--sage-l)]"
+                }`}
+              >
+                Akun pelapor ({data.reporters.length})
               </button>
 
               <button
@@ -703,6 +777,171 @@ export default function AkunClient({ initialData }: AkunClientProps) {
           </div>
         )}
 
+        {/* ── KONTEN TAB 1B: AKUN PELAPOR (ADMIN) ── */}
+        {isAdmin && activeTab === "pelapor" && (
+          <div className="card-v3 p-4 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-[var(--ink)]">
+                  Akun pelapor terdaftar
+                </h2>
+                <p className="text-xs text-[var(--ink-2)]">
+                  Kelola akun warga/pemustaka hasil registrasi mandiri (aktivasi/nonaktifkan akun dan reset kata sandi).
+                </p>
+              </div>
+              <input
+                type="text"
+                value={reporterSearch}
+                onChange={(e) => setReporterSearch(e.target.value)}
+                placeholder="Cari nama, email, wilayah, HP..."
+                className="field-input py-2 text-xs sm:w-72"
+              />
+            </div>
+
+            {filteredReporters.length === 0 ? (
+              <p className="text-xs text-[var(--ink-2)] py-8 text-center">
+                {reporterSearch
+                  ? "Tidak ada akun pelapor yang cocok dengan pencarian."
+                  : "Belum ada akun pelapor yang mendaftar."}
+              </p>
+            ) : (
+              <>
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                    <thead>
+                      <tr className="border-b border-[var(--line)] text-[var(--ink-2)] font-semibold">
+                        <th className="py-3 px-3">Pelapor</th>
+                        <th className="py-3 px-3">Wilayah &amp; Kontak</th>
+                        <th className="py-3 px-3 text-center">Laporan</th>
+                        <th className="py-3 px-3">Status akun</th>
+                        <th className="py-3 px-3">Terdaftar</th>
+                        <th className="py-3 px-3 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--line)]">
+                      {filteredReporters.map((rep) => (
+                        <tr key={rep.id} className="hover:bg-[var(--bg)]/50 transition-colors">
+                          <td className="py-3 px-3">
+                            <p className="font-bold text-[var(--ink)]">{rep.full_name}</p>
+                            <p className="text-xs text-[var(--ink-2)]">{rep.email}</p>
+                          </td>
+                          <td className="py-3 px-3">
+                            <p className="text-xs font-medium text-[var(--ink)]">{rep.area || "-"}</p>
+                            <p className="text-[11px] text-[var(--ink-2)]">{rep.phone || "-"}</p>
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-[6px] bg-[var(--card)] border border-[var(--line)] text-xs font-semibold text-[var(--ink)]">
+                              {rep.complaint_count} laporan
+                            </span>
+                          </td>
+                          <td className="py-3 px-3">
+                            {rep.is_active ? (
+                              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
+                                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                                Aktif
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-red-700">
+                                <span className="w-2 h-2 rounded-full bg-red-500" />
+                                Nonaktif
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 text-xs text-[var(--ink-2)] whitespace-nowrap">
+                            {formatDate(rep.created_at)}
+                          </td>
+                          <td className="py-3 px-3 text-right">
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                disabled={isPending}
+                                onClick={() => {
+                                  setResetReporterTarget(rep);
+                                  setResetReporterPasswordInput("");
+                                }}
+                                className="text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2 py-1 rounded hover:bg-[var(--sage-l)] transition-colors cursor-pointer"
+                              >
+                                Reset sandi
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isPending}
+                                onClick={() => handleToggleReporterStatus(rep)}
+                                className={`text-xs font-bold px-2.5 py-1 rounded transition-colors cursor-pointer ${
+                                  rep.is_active
+                                    ? "text-[var(--danger)] hover:bg-[var(--st-tolak-bg)]"
+                                    : "text-emerald-700 hover:bg-emerald-50"
+                                }`}
+                              >
+                                {rep.is_active ? "Nonaktifkan" : "Aktifkan"}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Cards View (< md) */}
+                <div className="md:hidden space-y-3">
+                  {filteredReporters.map((rep) => (
+                    <div key={rep.id} className="p-3.5 rounded-[10px] border border-[var(--line)] bg-white space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-sm text-[var(--ink)]">{rep.full_name}</p>
+                          <p className="text-xs text-[var(--ink-2)]">{rep.email}</p>
+                        </div>
+                        <span
+                          className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                            rep.is_active
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-red-50 text-red-700"
+                          }`}
+                        >
+                          {rep.is_active ? "Aktif" : "Nonaktif"}
+                        </span>
+                      </div>
+                      <div className="text-xs text-[var(--ink-2)] flex flex-wrap gap-x-3 gap-y-1">
+                        <span>{rep.area || "-"}</span>
+                        <span>•</span>
+                        <span>{rep.phone || "-"}</span>
+                        <span>•</span>
+                        <span className="font-semibold text-[var(--ink)]">{rep.complaint_count} laporan</span>
+                      </div>
+                      <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--line)]">
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => {
+                            setResetReporterTarget(rep);
+                            setResetReporterPasswordInput("");
+                          }}
+                          className="text-xs font-semibold text-[var(--ink-2)] hover:text-[var(--teal-d)] px-2.5 py-1.5 rounded border border-[var(--line)] cursor-pointer"
+                        >
+                          Reset sandi
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => handleToggleReporterStatus(rep)}
+                          className={`text-xs font-bold px-2.5 py-1.5 rounded cursor-pointer ${
+                            rep.is_active
+                              ? "text-[var(--danger)] bg-[var(--st-tolak-bg)]"
+                              : "text-emerald-700 bg-emerald-50"
+                          }`}
+                        >
+                          {rep.is_active ? "Nonaktifkan" : "Aktifkan"}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
         {/* ── KONTEN TAB 3: KATA SANDI SAYA (SEMUA STAF) ── */}
         {activeTab === "sandi" && (
           <div className="card-v3 p-5 sm:p-7 max-w-xl mx-auto space-y-5">
@@ -875,6 +1114,73 @@ export default function AkunClient({ initialData }: AkunClientProps) {
                 <button
                   type="button"
                   onClick={() => setResetTarget(null)}
+                  className="btn-ghost"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="btn-teal"
+                >
+                  {isPending ? "Menyimpan..." : "Simpan kata sandi"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL RESET KATA SANDI PELAPOR (ADMIN) ── */}
+      {resetReporterTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+        >
+          <div className="card-v3 w-full max-w-md p-6 bg-white space-y-4 shadow-xl">
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="font-bold text-base text-[var(--ink)]">
+                  Reset kata sandi pelapor
+                </h3>
+                <p className="text-xs text-[var(--ink-2)] mt-0.5">
+                  Setel kata sandi baru untuk <strong>{resetReporterTarget.full_name}</strong> ({resetReporterTarget.email}).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResetReporterTarget(null)}
+                className="text-[var(--ink-2)] hover:text-[var(--ink)] p-1 rounded-md min-w-[44px] min-h-[44px] flex items-center justify-center"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleAdminResetReporterPassword} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[var(--ink)] mb-1">
+                  Kata sandi baru <span className="text-[var(--danger)]">*</span>
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={resetReporterPasswordInput}
+                  onChange={(e) => setResetReporterPasswordInput(e.target.value)}
+                  placeholder="Minimal 8 karakter (huruf & angka)"
+                  className="field-input w-full"
+                  autoFocus
+                />
+                <p className="text-[11px] text-[var(--ink-2)] mt-1">
+                  Minimal 8 karakter dan wajib mengandung huruf serta angka.
+                </p>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setResetReporterTarget(null)}
                   className="btn-ghost"
                 >
                   Batal

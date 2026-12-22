@@ -8,6 +8,7 @@ import {
   createStaffSchema,
   changePasswordSchema,
   passwordSchema,
+  userPasswordSchema,
 } from "@/lib/validation";
 
 const staffIdSchema = z.string().uuid("ID akun petugas tidak valid.");
@@ -24,6 +25,17 @@ export type StaffAccountItem = {
   failed_login_count: number;
   locked_until: string | null;
   created_at: string;
+};
+
+export type ReporterAccountItem = {
+  id: string;
+  email: string;
+  full_name: string;
+  area: string;
+  phone: string;
+  is_active: boolean;
+  created_at: string;
+  complaint_count: number;
 };
 
 export type StaffAuditLogView = {
@@ -43,6 +55,7 @@ export type StaffManagementData = {
     role: "admin" | "petugas";
   };
   accounts: StaffAccountItem[];
+  reporters: ReporterAccountItem[];
   auditLogs: StaffAuditLogView[];
 };
 
@@ -85,7 +98,49 @@ export async function getStaffManagementData(): Promise<StaffManagementData> {
       accounts = (accountsData ?? []) as StaffAccountItem[];
     }
 
-    // 2. Ambil log audit terbaru (maks 50 entri)
+    // 2. Ambil daftar akun pelapor (user_profiles) & hitung jumlah laporan per pelapor
+    let reporters: ReporterAccountItem[] = [];
+    const { data: repData, error: repErr } = await supabase
+      .from("user_profiles")
+      .select("id, email, full_name, area, phone, is_active, created_at")
+      .order("created_at", { ascending: false });
+
+    if (repErr) {
+      if (repErr.code !== "42P01") {
+        console.warn("[SIGAP] Gagal mengambil daftar pelapor:", repErr.message);
+      }
+    } else if (repData && repData.length > 0) {
+      const reporterCounts = new Map<string, number>();
+      const { data: compUserRows, error: compUserErr } = await supabase
+        .from("complaints")
+        .select("user_id")
+        .not("user_id", "is", null);
+
+      if (!compUserErr && compUserRows) {
+        for (const row of compUserRows as Array<{ user_id: string | null }>) {
+          if (row.user_id) {
+            reporterCounts.set(row.user_id, (reporterCounts.get(row.user_id) || 0) + 1);
+          }
+        }
+      }
+
+      reporters = (
+        repData as Array<{
+          id: string;
+          email: string;
+          full_name: string;
+          area: string;
+          phone: string;
+          is_active: boolean;
+          created_at: string;
+        }>
+      ).map((r) => ({
+        ...r,
+        complaint_count: reporterCounts.get(r.id) || 0,
+      }));
+    }
+
+    // 3. Ambil log audit terbaru (maks 50 entri)
     const { data: logsData, error: logErr } = await supabase
       .from("staff_audit_logs")
       .select("id, actor_id, target_id, action, note, created_at")
@@ -96,9 +151,10 @@ export async function getStaffManagementData(): Promise<StaffManagementData> {
       console.warn("[SIGAP] Gagal mengambil audit logs:", logErr.message);
     }
 
-    // Petakan nama aktor & target dari daftar akun
+    // Petakan nama aktor & target dari daftar akun staf & pelapor
     const nameMap = new Map<string, string>();
     accounts.forEach((a) => nameMap.set(a.id, a.full_name));
+    reporters.forEach((r) => nameMap.set(r.id, r.full_name));
 
     const auditLogs: StaffAuditLogView[] = (logsData ?? []).map((l) => ({
       id: l.id,
@@ -112,6 +168,7 @@ export async function getStaffManagementData(): Promise<StaffManagementData> {
     return {
       currentUser: current,
       accounts,
+      reporters,
       auditLogs,
     };
   } else {
@@ -137,6 +194,7 @@ export async function getStaffManagementData(): Promise<StaffManagementData> {
     return {
       currentUser: current,
       accounts: ownProfile ? [ownProfile] : [],
+      reporters: [],
       auditLogs: [],
     };
   }
@@ -537,4 +595,130 @@ export async function changeOwnPassword(formData: FormData): Promise<ActionResul
   });
 
   return { success: true, message: "Kata sandi Anda berhasil diperbarui." };
+}
+
+/**
+ * Server Action: Aktifkan / Nonaktifkan akun pelapor (Khusus Admin)
+ */
+export async function toggleReporterStatus(
+  targetId: string,
+  setActive: boolean
+): Promise<ActionResult> {
+  let admin;
+  try {
+    admin = await requireAdmin();
+  } catch (err) {
+    return { success: false, error: (err as Error).message };
+  }
+
+  const parsedId = staffIdSchema.safeParse(targetId);
+  if (!parsedId.success) {
+    return { success: false, error: "ID akun pelapor tidak valid." };
+  }
+  const activeFlag = Boolean(setActive);
+  const supabase = createServiceClient();
+
+  const { data: targetProfile, error: fetchErr } = await supabase
+    .from("user_profiles")
+    .select("id, full_name, email, is_active")
+    .eq("id", parsedId.data)
+    .maybeSingle();
+
+  if (fetchErr || !targetProfile) {
+    return { success: false, error: "Akun pelapor tidak ditemukan." };
+  }
+
+  if (targetProfile.is_active === activeFlag) {
+    return {
+      success: true,
+      message: `Akun pelapor ${targetProfile.full_name} sudah ${activeFlag ? "aktif" : "nonaktif"}.`,
+    };
+  }
+
+  const { error: updateErr } = await supabase
+    .from("user_profiles")
+    .update({ is_active: activeFlag })
+    .eq("id", parsedId.data);
+
+  if (updateErr) {
+    console.error("[SIGAP] Gagal mengubah status akun pelapor:", updateErr.message);
+    return { success: false, error: "Gagal memperbarui status akun pelapor." };
+  }
+
+  await recordAuditLog({
+    actorId: admin.id,
+    targetId: parsedId.data,
+    action: activeFlag ? "enable_reporter" : "disable_reporter",
+    note: `${activeFlag ? "Mengaktifkan" : "Menonaktifkan"} akun pelapor ${targetProfile.full_name} (${targetProfile.email})`,
+  });
+
+  revalidatePath("/dashboard/akun");
+  return {
+    success: true,
+    message: `Akun pelapor ${targetProfile.full_name} berhasil ${activeFlag ? "diaktifkan" : "dinonaktifkan"}.`,
+  };
+}
+
+/**
+ * Server Action: Reset kata sandi akun pelapor oleh Admin (Khusus Admin)
+ */
+export async function adminResetReporterPassword(
+  targetId: string,
+  newPassword: string
+): Promise<ActionResult> {
+  let admin;
+  try {
+    admin = await requireAdmin();
+  } catch (err) {
+    return { success: false, error: (err as Error).message };
+  }
+
+  const parsedId = staffIdSchema.safeParse(targetId);
+  if (!parsedId.success) {
+    return { success: false, error: "ID akun pelapor tidak valid." };
+  }
+
+  const parsedPass = userPasswordSchema.safeParse(newPassword);
+  if (!parsedPass.success) {
+    return {
+      success: false,
+      error:
+        parsedPass.error.issues[0]?.message ??
+        "Kata sandi tidak memenuhi kriteria keamanan (min. 8 karakter, huruf & angka).",
+    };
+  }
+
+  const supabase = createServiceClient();
+
+  const { data: targetProfile, error: fetchErr } = await supabase
+    .from("user_profiles")
+    .select("id, full_name, email")
+    .eq("id", parsedId.data)
+    .maybeSingle();
+
+  if (fetchErr || !targetProfile) {
+    return { success: false, error: "Akun pelapor tidak ditemukan." };
+  }
+
+  const { error: authErr } = await supabase.auth.admin.updateUserById(parsedId.data, {
+    password: parsedPass.data,
+  });
+
+  if (authErr) {
+    console.error("[SIGAP] Gagal reset kata sandi pelapor:", authErr.message);
+    return { success: false, error: "Gagal menyetel ulang kata sandi pelapor." };
+  }
+
+  await recordAuditLog({
+    actorId: admin.id,
+    targetId: parsedId.data,
+    action: "reset_reporter_password",
+    note: `Mereset kata sandi pelapor ${targetProfile.full_name} (${targetProfile.email})`,
+  });
+
+  revalidatePath("/dashboard/akun");
+  return {
+    success: true,
+    message: `Kata sandi pelapor ${targetProfile.full_name} berhasil diperbarui.`,
+  };
 }
